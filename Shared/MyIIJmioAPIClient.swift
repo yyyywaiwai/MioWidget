@@ -1,233 +1,111 @@
 import Foundation
 
 enum MyIIJmioAPIError: LocalizedError {
-    case invalidCredentials
-    case invalidSession
-    case invalidURL(String)
-    case invalidResponse
-    case forcedUpdate
-    case httpError(Int)
+    case invalidCredentials, invalidSession, invalidURL(String), invalidResponse, forcedUpdate, httpError(Int)
 
     var errorDescription: String? {
         switch self {
-        case .invalidCredentials:
-            return "MyIIJmio GAPI の資格情報が設定されていません"
-        case .invalidSession:
-            return "MyIIJmio GAPI の認証セッションが無効です"
-        case .invalidURL(let path):
-            return "MyIIJmio GAPI のURLが無効です: \(path)"
-        case .invalidResponse:
-            return "MyIIJmio GAPI のレスポンスを解釈できませんでした"
-        case .forcedUpdate:
-            return "MyIIJmio GAPI が公式アプリの更新を要求しています"
-        case .httpError(let statusCode):
-            return "MyIIJmio GAPI がHTTP \(statusCode)を返しました"
+        case .invalidCredentials: "MyIIJmio GAPI の資格情報が設定されていません"
+        case .invalidSession: "MyIIJmio GAPI の認証セッションが無効です"
+        case .invalidURL(let path): "MyIIJmio GAPI のURLが無効です: \(path)"
+        case .invalidResponse: "MyIIJmio GAPI のレスポンスを解釈できませんでした"
+        case .forcedUpdate: "MyIIJmio GAPI が公式アプリの更新を要求しています"
+        case .httpError(let code): "MyIIJmio GAPI がHTTP \(code)を返しました"
         }
     }
 }
 
 final class MyIIJmioAPIClient {
     static let officialAppVersion = "3.2.5"
-
-    private let httpClient: GAPIHTTPClient
-    private let tokenStore = MyIIJmioTokenStore()
+    private let http: GAPIHTTPClient
     private let persistSession: Bool
 
-    init(
-        debugResponsesEnabled: Bool = true,
-        persistSession: Bool = true,
-        session: URLSession? = nil
-    ) {
-        self.httpClient = GAPIHTTPClient(debugResponsesEnabled: debugResponsesEnabled, session: session)
+    init(debugResponsesEnabled: Bool = true, persistSession: Bool = true, session: URLSession? = nil) {
+        http = GAPIHTTPClient(debugResponsesEnabled: debugResponsesEnabled, session: session)
         self.persistSession = persistSession
     }
 
-    func fetchAllUsingExistingSession(forceUpdate: Bool = false) async throws -> AggregatePayload {
-        let storedSession = try loadStoredSession()
-        return try await fetchAll(session: storedSession, forceUpdate: forceUpdate)
-    }
+    func clearPersistedSession() { try? AppGroup.session.delete() }
 
-    func fetchAll(credentials: Credentials, forceUpdate: Bool = false) async throws -> AggregatePayload {
-        let authenticatedSession = try await login(credentials: credentials)
-        return try await fetchAll(session: authenticatedSession, forceUpdate: forceUpdate)
-    }
-
-    func fetchTopUsingExistingSession(forceUpdate: Bool = false) async throws -> (top: TrafficSummary, dailyUsage: [DailyUsageService]) {
-        let storedSession = try loadStoredSession()
-        return try await fetchTop(session: storedSession, forceUpdate: forceUpdate)
-    }
-
-    func fetchTop(credentials: Credentials, forceUpdate: Bool = false) async throws -> (top: TrafficSummary, dailyUsage: [DailyUsageService]) {
-        let authenticatedSession = try await login(credentials: credentials)
-        return try await fetchTop(session: authenticatedSession, forceUpdate: forceUpdate)
-    }
-
-    func fetchBillDetailUsingExistingSession(entry: BillSummaryResponse.BillEntry) async throws -> BillDetailResponse {
-        let storedSession = try loadStoredSession()
-        return try await fetchBillDetail(entry: entry, session: storedSession)
-    }
-
-    func fetchBillDetail(entry: BillSummaryResponse.BillEntry, credentials: Credentials) async throws -> BillDetailResponse {
-        let authenticatedSession = try await login(credentials: credentials)
-        return try await fetchBillDetail(entry: entry, session: authenticatedSession)
-    }
-
-    private func fetchBillDetail(
-        entry: BillSummaryResponse.BillEntry,
-        session authenticatedSession: MyIIJmioSession
-    ) async throws -> BillDetailResponse {
-        let usageFee: GAPIUsageFeeResponse = try await authenticatedRequest(
-            session: authenticatedSession,
-            path: "/usageFee"
-        )
-        guard let detail = MyIIJmioPayloadMapper.billDetail(entry: entry, usageFee: usageFee) else {
-            throw MyIIJmioAPIError.invalidResponse
+    func isAuthenticationError(_ error: Error) -> Bool {
+        switch error {
+        case MyIIJmioAPIError.invalidSession, MyIIJmioAPIError.httpError(401), MyIIJmioAPIError.httpError(403): true
+        default: false
         }
+    }
+
+    private func session(for credentials: Credentials?) async throws -> MyIIJmioSession {
+        guard let credentials else {
+            guard let stored = try AppGroup.session.load(), !stored.token.isEmpty else { throw MyIIJmioAPIError.invalidSession }
+            guard stored.appVersion == Self.officialAppVersion else {
+                clearPersistedSession()
+                throw MyIIJmioAPIError.invalidSession
+            }
+            return stored
+        }
+        guard credentials.isComplete else { throw MyIIJmioAPIError.invalidCredentials }
+        let body = ["loginId": credentials.mioId, "password": credentials.password]
+        let response: GAPILoginResponse = try await http.request(
+            path: "/token", method: "POST", authorization: "appVersion=\(Self.officialAppVersion)", body: body
+        )
+        guard !response.token.isEmpty, !response.mioId.isEmpty else { throw MyIIJmioAPIError.invalidResponse }
+        let session = MyIIJmioSession(token: response.token, mioId: response.mioId, contractorName: response.contractorName,
+                                      appVersion: Self.officialAppVersion, createdAt: Date())
+        if persistSession {
+            try Task.checkCancellation()
+            try AppGroup.session.save(session)
+        }
+        return session
+    }
+
+    func fetchAll(credentials: Credentials?, forceUpdate: Bool = false) async throws -> AggregatePayload {
+        try await fetchAll(session: session(for: credentials), forceUpdate: forceUpdate)
+    }
+
+    func fetchAll(session: MyIIJmioSession, forceUpdate: Bool = false) async throws -> AggregatePayload {
+        let (lines, traffic) = try await fetchTraffic(session, forceUpdate: forceUpdate)
+        let contract: GAPIContractResponse = try await get("/contract", session)
+        let fee: GAPIUsageFeeResponse = try await get("/usageFee", session)
+        var history: [GAPIPastTrafficResult] = []
+        for line in traffic.dataTraffic.resolvedLines {
+            guard let code = line.serviceCode, !code.isEmpty else { continue }
+            let lineCode = code.lowercased().hasPrefix("hdc") ? nil : line.lineServiceCode
+            let query = [URLQueryItem(name: "serviceCode", value: code), URLQueryItem(name: "lineServiceCode", value: lineCode)]
+            history.append(.init(line: line, response: try await get(
+                "/pastDataTraffic", session, query: query, forceUpdate: forceUpdate
+            )))
+        }
+        return MyIIJmioPayloadMapper.aggregatePayload(lineInfo: lines, dataTraffic: traffic, contract: contract,
+                                                       usageFee: fee, pastTraffic: history)
+    }
+
+    func fetchTop(credentials: Credentials?, forceUpdate: Bool = false) async throws
+        -> (top: TrafficSummary, dailyUsage: [DailyUsageService]) {
+        let (_, traffic) = try await fetchTraffic(session(for: credentials), forceUpdate: forceUpdate)
+        let recent = MyIIJmioPayloadMapper.mergeRecentUsage([], dataTraffic: traffic)
+        return (MyIIJmioPayloadMapper.top(dataTraffic: traffic), recent)
+    }
+
+    func fetchBillDetail(entry: BillSummaryResponse.BillEntry, credentials: Credentials?) async throws -> BillDetailResponse {
+        let fee: GAPIUsageFeeResponse = try await get("/usageFee", session(for: credentials))
+        guard let detail = MyIIJmioPayloadMapper.billDetail(entry: entry, usageFee: fee)
+        else { throw MyIIJmioAPIError.invalidResponse }
         return detail
     }
 
-    func clearPersistedSession() {
-        try? tokenStore.delete()
+    private func fetchTraffic(_ session: MyIIJmioSession, forceUpdate: Bool) async throws
+        -> (GAPILineInfoResponse, GAPIDataTrafficResponse) {
+        let lines: GAPILineInfoResponse = try await get("/lineInfo", session, forceUpdate: forceUpdate)
+        let query = [
+            URLQueryItem(name: "dataDetailFlag", value: "1"),
+            URLQueryItem(name: "mainLineServiceCode", value: lines.lineInfo.allLines.first?.lineServiceCode)
+        ]
+        return (lines, try await get("/dataTraffic", session, query: query, forceUpdate: forceUpdate))
     }
 
-    func isAuthenticationError(_ error: Error) -> Bool {
-        if case MyIIJmioAPIError.invalidSession = error {
-            return true
-        }
-        if case MyIIJmioAPIError.httpError(let statusCode) = error {
-            return statusCode == 401 || statusCode == 403
-        }
-        return false
-    }
-
-    private func loadStoredSession() throws -> MyIIJmioSession {
-        guard let stored = try tokenStore.load(), !stored.token.isEmpty else {
-            throw MyIIJmioAPIError.invalidSession
-        }
-        guard stored.appVersion == Self.officialAppVersion else {
-            try? tokenStore.delete()
-            throw MyIIJmioAPIError.invalidSession
-        }
-        return stored
-    }
-
-    private func login(credentials: Credentials) async throws -> MyIIJmioSession {
-        guard !credentials.mioId.isEmpty, !credentials.password.isEmpty else {
-            throw MyIIJmioAPIError.invalidCredentials
-        }
-
-        let body = GAPILoginRequest(loginId: credentials.mioId, password: credentials.password)
-        let response: GAPILoginResponse = try await httpClient.request(
-            path: "/token",
-            method: "POST",
-            authorization: "appVersion=\(Self.officialAppVersion)",
-            body: body
-        )
-        guard !response.token.isEmpty, !response.mioId.isEmpty else {
-            throw MyIIJmioAPIError.invalidResponse
-        }
-
-        let authenticatedSession = MyIIJmioSession(
-            token: response.token,
-            mioId: response.mioId,
-            contractorName: response.contractorName,
-            appVersion: Self.officialAppVersion,
-            createdAt: Date()
-        )
-        if persistSession { try tokenStore.save(authenticatedSession) }
-        return authenticatedSession
-    }
-
-    func fetchAll(
-        session authenticatedSession: MyIIJmioSession,
-        forceUpdate: Bool = false
-    ) async throws -> AggregatePayload {
-        let (lineInfo, dataTraffic) = try await fetchTraffic(
-            session: authenticatedSession,
-            forceUpdate: forceUpdate
-        )
-        let contract: GAPIContractResponse = try await authenticatedRequest(
-            session: authenticatedSession,
-            path: "/contract"
-        )
-        let usageFee: GAPIUsageFeeResponse = try await authenticatedRequest(
-            session: authenticatedSession,
-            path: "/usageFee"
-        )
-
-        var pastTraffic: [GAPIPastTrafficResult] = []
-        for line in dataTraffic.dataTraffic.resolvedLines {
-            guard let serviceCode = line.serviceCode, !serviceCode.isEmpty else { continue }
-            var query = [URLQueryItem(name: "serviceCode", value: serviceCode)]
-            if !serviceCode.lowercased().hasPrefix("hdc"), let lineServiceCode = line.lineServiceCode {
-                query.append(URLQueryItem(name: "lineServiceCode", value: lineServiceCode))
-            }
-            let response: GAPIPastDataTrafficResponse = try await authenticatedRequest(
-                session: authenticatedSession,
-                path: "/pastDataTraffic",
-                query: query,
-                forceUpdate: forceUpdate
-            )
-            pastTraffic.append(GAPIPastTrafficResult(line: line, response: response))
-        }
-
-        return MyIIJmioPayloadMapper.aggregatePayload(
-            lineInfo: lineInfo,
-            dataTraffic: dataTraffic,
-            contract: contract,
-            usageFee: usageFee,
-            pastTraffic: pastTraffic
-        )
-    }
-
-    private func fetchTop(
-        session authenticatedSession: MyIIJmioSession,
-        forceUpdate: Bool
-    ) async throws -> (top: TrafficSummary, dailyUsage: [DailyUsageService]) {
-        let (_, dataTraffic) = try await fetchTraffic(
-            session: authenticatedSession,
-            forceUpdate: forceUpdate
-        )
-        return (
-            MyIIJmioPayloadMapper.top(dataTraffic: dataTraffic),
-            MyIIJmioPayloadMapper.mergeRecentUsage([], dataTraffic: dataTraffic, now: Date(), calendar: UsageDateLabel.calendar)
-        )
-    }
-
-    /// Both full refreshes and lightweight widget refreshes use identical line selection.
-    private func fetchTraffic(
-        session authenticatedSession: MyIIJmioSession,
-        forceUpdate: Bool
-    ) async throws -> (lineInfo: GAPILineInfoResponse, dataTraffic: GAPIDataTrafficResponse) {
-        let lineInfo: GAPILineInfoResponse = try await authenticatedRequest(
-            session: authenticatedSession,
-            path: "/lineInfo",
-            forceUpdate: forceUpdate
-        )
-        let mainLineServiceCode = lineInfo.lineInfo.allLines.first?.lineServiceCode
-        let dataTraffic: GAPIDataTrafficResponse = try await authenticatedRequest(
-            session: authenticatedSession,
-            path: "/dataTraffic",
-            query: [
-                URLQueryItem(name: "dataDetailFlag", value: "1"),
-                URLQueryItem(name: "mainLineServiceCode", value: mainLineServiceCode)
-            ],
-            forceUpdate: forceUpdate
-        )
-        return (lineInfo, dataTraffic)
-    }
-
-    private func authenticatedRequest<Response: Decodable>(
-        session authenticatedSession: MyIIJmioSession,
-        path: String,
-        query: [URLQueryItem] = [],
-        forceUpdate: Bool = false
-    ) async throws -> Response {
-        try await httpClient.get(
-            path: path,
-            authorization: "Bearer \(authenticatedSession.token),appVersion=\(Self.officialAppVersion)",
-            query: query,
-            forceUpdate: forceUpdate
-        )
+    private func get<Response: Decodable>(_ path: String, _ session: MyIIJmioSession, query: [URLQueryItem] = [],
+                                           forceUpdate: Bool = false) async throws -> Response {
+        let authorization = "Bearer \(session.token),appVersion=\(Self.officialAppVersion)"
+        return try await http.get(path: path, authorization: authorization, query: query, forceUpdate: forceUpdate)
     }
 }

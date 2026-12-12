@@ -1,5 +1,4 @@
 import AppIntents
-import WidgetKit
 
 struct RefreshDataIntent: AppIntent {
     static var title: LocalizedStringResource { "データを更新して使いすぎを確認" }
@@ -10,16 +9,8 @@ struct RefreshDataIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        do {
-            _ = try await WidgetRefreshService().refreshForWidget(forceGAPIUpdate: true)
-            WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.remainingData)
-            RefreshLogStore().append(trigger: .shortcut, result: .success)
-            return .result(dialog: "最新のデータを取得しました。通知はアラート設定と通知許可に従います。")
-        } catch {
-            RefreshLogStore().append(trigger: .shortcut, result: .failure,
-                                     errorDescription: error.localizedDescription)
-            throw error
-        }
+        try await WidgetRefreshService().refreshAndLog(.shortcut)
+        return .result(dialog: "最新のデータを取得しました。通知はアラート設定と通知許可に従います。")
     }
 }
 

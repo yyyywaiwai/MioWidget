@@ -1,10 +1,3 @@
-//
-//  IIJWidgetApp.swift
-//  IIJWidget
-//
-//  Created by yyyywaiwai on 2025/11/10.
-//
-
 import AppIntents
 import SwiftUI
 import UserNotifications

@@ -1,29 +1,8 @@
 import Foundation
 
-extension AppViewModel {
-    enum LoadState {
-        case idle
-        case loading(previous: AggregatePayload?)
-        case loaded(AggregatePayload)
-        case failed(String, lastPayload: AggregatePayload?)
+enum AppLoadState {
+    case ready, loading, failed(String, id: UUID = UUID())
 
-        var payload: AggregatePayload? {
-            switch self {
-            case .idle: return nil
-            case .loading(let previous): return previous
-            case .loaded(let payload): return payload
-            case .failed(_, let lastPayload): return lastPayload
-            }
-        }
-
-        var isLoading: Bool {
-            if case .loading = self { return true }
-            return false
-        }
-
-        var errorMessage: String? {
-            if case .failed(let message, _) = self { return message }
-            return nil
-        }
-    }
+    var isLoading: Bool { if case .loading = self { true } else { false } }
+    var errorID: UUID? { if case .failed(_, let id) = self { id } else { nil } }
 }

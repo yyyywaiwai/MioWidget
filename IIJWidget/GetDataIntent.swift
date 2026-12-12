@@ -1,5 +1,5 @@
 import AppIntents
-import WidgetKit
+import Foundation
 
 struct GetDataIntent: AppIntent {
     static var title: LocalizedStringResource { "データを取得" }
@@ -11,18 +11,10 @@ struct GetDataIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        do {
-            let outcome = try await WidgetRefreshService().refreshForWidget(forceGAPIUpdate: true)
-            WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.remainingData)
-            guard let json = DebugPrettyFormatter.prettyJSONString(outcome.payload) else {
-                throw CocoaError(.coderInvalidValue)
-            }
-            RefreshLogStore().append(trigger: .shortcut, result: .success)
-            return .result(value: json)
-        } catch {
-            RefreshLogStore().append(trigger: .shortcut, result: .failure,
-                                     errorDescription: error.localizedDescription)
-            throw error
+        let json = try await WidgetRefreshService().refreshAndLog(.shortcut) { outcome in
+            guard let text = outcome.json else { throw CocoaError(.coderInvalidValue) }
+            return text
         }
+        return .result(value: json)
     }
 }

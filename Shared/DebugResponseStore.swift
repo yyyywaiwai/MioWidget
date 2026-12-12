@@ -1,176 +1,73 @@
 import Foundation
 
-struct DebugResponseRecord: Codable, Identifiable, Equatable {
+struct DebugResponseRecord: Codable, Identifiable {
     enum Category: String, Codable {
-        case api = "API"
-        case scraping = "Scraping"
+        case api = "API", scraping = "Scraping"
     }
 
-    let id: UUID
-    let title: String
-    let path: String
+    private(set) var id = UUID()
+    let title, path: String
     let category: Category
-    let capturedAt: Date
+    private(set) var capturedAt = Date()
     let rawText: String
     let formattedText: String?
-
-    init(
-        id: UUID = UUID(),
-        title: String,
-        path: String,
-        category: Category,
-        capturedAt: Date = Date(),
-        rawText: String,
-        formattedText: String?
-    ) {
-        self.id = id
-        self.title = title
-        self.path = path
-        self.category = category
-        self.capturedAt = capturedAt
-        self.rawText = rawText
-        self.formattedText = formattedText
-    }
 }
 
 enum DebugPrettyFormatter {
     static func utf8String(from data: Data) -> String {
-        if let string = String(data: data, encoding: .utf8) {
-            return string
-        }
-        return data.base64EncodedString()
+        String(data: data, encoding: .utf8) ?? data.base64EncodedString()
     }
 
     static func prettyJSON(from data: Data) -> String? {
-        guard
-            let object = try? JSONSerialization.jsonObject(with: data, options: []),
-            let prettyData = try? JSONSerialization.data(
-                withJSONObject: object,
-                options: [.prettyPrinted, .sortedKeys]
-            ),
-            let prettyString = String(data: prettyData, encoding: .utf8)
-        else {
-            return nil
-        }
-        return prettyString
+        guard let value = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        let pretty = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
+        return pretty.flatMap { String(data: $0, encoding: .utf8) }
     }
 
     static func prettyJSONString<T: Encodable>(_ value: T) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(value) else { return nil }
-        return String(data: data, encoding: .utf8)
+        return try? String(decoding: encoder.encode(value), as: UTF8.self)
     }
 }
 
 final class DebugResponseStore {
     static let shared = DebugResponseStore()
-
     private let queue = DispatchQueue(label: "DebugResponseStore.queue")
-    private let encoder: JSONEncoder
-    private let decoder: JSONDecoder
-    private let maxRecords = 80
-    private let maxTextLength = 40_000
-    private let fileName = "debug-responses.json"
-
-    private var records: [DebugResponseRecord] = []
+    private let encoder = JSONEncoder()
+    private let fileURL: URL?
+    private var records: [DebugResponseRecord] = [] {
+        didSet {
+            guard let fileURL else { return }
+            try? encoder.encode(records).write(to: fileURL, options: .atomic)
+        }
+    }
 
     private init() {
-        let encoder = JSONEncoder()
+        let files = FileManager.default
+        let container = files.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.identifier)
+        fileURL = (container ?? files.urls(for: .cachesDirectory, in: .userDomainMask).first)?
+            .appendingPathComponent("debug-responses.json")
         encoder.dateEncodingStrategy = .iso8601
-        self.encoder = encoder
-
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        self.decoder = decoder
-
-        records = loadFromDisk()
+        records = (try? decoder.decode([DebugResponseRecord].self, from: data)) ?? []
     }
 
-    func beginCaptureSession() {
-        queue.sync {
-            records.removeAll()
-            saveUnlocked()
-        }
+    func appendResponse(title: String, path: String, category: DebugResponseRecord.Category,
+                        rawText: String, formattedText: String? = nil) {
+        let record = DebugResponseRecord(title: title, path: path, category: category,
+                                         rawText: truncate(rawText), formattedText: formattedText.map(truncate))
+        queue.sync { records = Array(records.suffix(79)) + [record] }
     }
 
-    func finalizeCaptureSession() {
-        queue.sync {
-            saveUnlocked()
-        }
-    }
-
-    func appendResponse(
-        title: String,
-        path: String,
-        category: DebugResponseRecord.Category,
-        rawText: String,
-        formattedText: String?
-    ) {
-        let record = DebugResponseRecord(
-            title: title,
-            path: path,
-            category: category,
-            rawText: truncate(rawText),
-            formattedText: formattedText.map { truncate($0) }
-        )
-        append(record)
-    }
-
-    func load() -> [DebugResponseRecord] {
-        queue.sync { records.sorted { $0.capturedAt > $1.capturedAt } }
-    }
-
-    func clear() {
-        queue.sync {
-            records.removeAll()
-            saveUnlocked()
-        }
-    }
-
-    // MARK: - Private
-
-    private func append(_ record: DebugResponseRecord) {
-        queue.sync {
-            records.append(record)
-            if records.count > maxRecords {
-                records = Array(records.suffix(maxRecords))
-            }
-            saveUnlocked()
-        }
-    }
-
-    private func fileURL() -> URL? {
-        if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.identifier) {
-            return container.appendingPathComponent(fileName)
-        }
-        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent(fileName)
-    }
-
-    private func loadFromDisk() -> [DebugResponseRecord] {
-        guard let url = fileURL(), let data = try? Data(contentsOf: url) else {
-            return []
-        }
-        return (try? decoder.decode([DebugResponseRecord].self, from: data)) ?? []
-    }
-
-    private func saveUnlocked() {
-        guard let url = fileURL(), let data = try? encoder.encode(records) else { return }
-        try? data.write(to: url, options: [.atomic])
-    }
+    func load() -> [DebugResponseRecord] { queue.sync { records.sorted { $0.capturedAt > $1.capturedAt } } }
+    func clear() { queue.sync { records = [] } }
 
     private func truncate(_ text: String) -> String {
-        guard text.count > maxTextLength else { return text }
-
-        let suffix = "\n…(truncated)"
-        let allowedPrefixLength = maxTextLength > suffix.count ? maxTextLength - suffix.count : 0
-        let prefix = text.prefix(allowedPrefixLength)
-
-        let truncated = String(prefix) + suffix
-        if truncated.count > maxTextLength {
-            return String(truncated.prefix(maxTextLength))
-        }
-        return truncated
+        let limit = 40_000, suffix = "\n…(truncated)"
+        return text.count > limit ? String(text.prefix(limit - suffix.count)) + suffix : text
     }
 }

@@ -2,80 +2,28 @@ import XCTest
 @testable import IIJFetcher
 
 final class UsageChartStateTests: XCTestCase {
-    func testRebuild_displaysLatestPointsAndSelectsLatest() {
-        var state = UsageChartState()
-        state.rebuild(points: points(count: 10), displayCount: 7)
+    private var state = UsageChartState()
 
-        XCTAssertEqual(state.points.map(\.id), (3..<10).map(String.init))
-        XCTAssertEqual(state.indexedPoints.map(\.index), Array(0..<7))
-        XCTAssertEqual(state.indexedPoints.map(\.id), state.points.map(\.id))
-        XCTAssertEqual(state.displayCount, 7)
-        XCTAssertEqual(state.selectedIndex, 6)
-        XCTAssertEqual(state.selectedPoint?.id, "9")
-        XCTAssertEqual(state.axisPositions, (0..<7).map(Double.init))
+    private func point(_ index: Int, value: Double? = nil) -> UsageChartPoint {
+        .init(rawKey: "\(index)", displayLabel: "\(index)", value: value ?? Double(index), date: nil)
     }
 
-    func testRebuild_unchangedCachedDataPreservesUserSelection() {
-        var state = UsageChartState()
-        let data = points(count: 7)
-        state.rebuild(points: data, displayCount: 7)
-        state.selectedIndex = 2
-        let token = state.animationToken
+    private func points(_ count: Int) -> [UsageChartPoint] { (0..<count).map { point($0) } }
 
-        state.rebuild(points: data, displayCount: 7)
-
-        XCTAssertEqual(state.selectedIndex, 2)
-        XCTAssertEqual(state.animationToken, token)
-    }
-
-    func testRebuild_changedValueSelectsLatestAndChangesAnimationToken() {
-        var state = UsageChartState()
-        state.rebuild(points: points(count: 7), displayCount: 7)
-        state.selectedIndex = 0
-        let token = state.animationToken
-        var updated = points(count: 7)
-        updated[3] = UsageChartPoint(rawKey: "3", displayLabel: "3", value: 100, date: nil)
-
-        state.rebuild(points: updated, displayCount: 7)
-
-        XCTAssertEqual(state.selectedIndex, 6)
-        XCTAssertNotEqual(state.animationToken, token)
-        XCTAssertEqual(state.yMaxValue, 108, accuracy: 0.001)
-    }
-
-    func testRebuild_widthChangeExpandsVisibleHistoryAndSelectsLatest() {
-        var state = UsageChartState()
-        let data = points(count: 14)
-        state.rebuild(points: data, displayCount: 7)
-        state.selectedIndex = 0
-
-        state.rebuild(points: data, displayCount: 14)
-
-        XCTAssertEqual(state.points.count, 14)
-        XCTAssertEqual(state.selectedIndex, 13)
-        XCTAssertEqual(state.displayCount, 14)
-    }
-
-    func testRebuild_changesOutsideVisibleWindowPreserveSelectionAndToken() {
-        var state = UsageChartState()
-        state.rebuild(points: points(count: 10), displayCount: 7)
-        state.selectedIndex = 2
-        let token = state.animationToken
-        var updated = points(count: 10)
-        updated[0] = UsageChartPoint(rawKey: "0", displayLabel: "0", value: 100, date: nil)
-
-        state.rebuild(points: updated, displayCount: 7)
-
-        XCTAssertEqual(state.selectedIndex, 2)
-        XCTAssertEqual(state.animationToken, token)
-    }
-
-    func testRebuild_emptyDataClearsSelection() {
-        var state = UsageChartState()
-        state.rebuild(points: points(count: 7), displayCount: 7)
-
+    func testRebuild_selectsLatestWhenResizedAndClearsWhenEmpty() {
+        let data = points(14)
+        for count in [7, 14] {
+            state.rebuild(points: data, displayCount: count)
+            XCTAssertEqual(state.points.map(\.id), ((14 - count)..<14).map(String.init))
+            XCTAssertEqual(state.indexedPoints.map(\.index), Array(0..<count))
+            XCTAssertEqual(state.indexedPoints.map(\.id), state.points.map(\.id))
+            XCTAssertEqual(state.axisPositions, (0..<count).map(Double.init))
+            XCTAssertEqual(state.displayCount, count)
+            XCTAssertEqual(state.selectedIndex, count - 1)
+            XCTAssertEqual(state.selectedPoint?.id, "13")
+            state.selectedIndex = 0
+        }
         state.rebuild(points: [], displayCount: 7)
-
         XCTAssertTrue(state.points.isEmpty)
         XCTAssertTrue(state.indexedPoints.isEmpty)
         XCTAssertNil(state.selectedIndex)
@@ -83,38 +31,54 @@ final class UsageChartStateTests: XCTestCase {
         XCTAssertNil(state.index(for: 0))
     }
 
-    func testSelection_roundsAndClampsToVisibleDomain() {
-        var state = UsageChartState()
-        state.rebuild(points: points(count: 7), displayCount: 7)
-
-        XCTAssertEqual(state.index(for: -100), 0)
-        XCTAssertEqual(state.index(for: 0.49), 0)
-        XCTAssertEqual(state.index(for: 0.5), 1)
-        XCTAssertEqual(state.index(for: 3.2), 3)
-        XCTAssertEqual(state.index(for: 100), 6)
-        XCTAssertNil(state.index(for: .nan))
-        XCTAssertNil(state.index(for: .infinity))
-        state.selectedIndex = 7
-        XCTAssertNil(state.selectedPoint)
-        state.selectedIndex = -1
-        XCTAssertNil(state.selectedPoint)
+    func testRebuild_onlyVisibleChangesResetSelectionAndAnimation() {
+        var data = points(10)
+        let original = data[3]
+        state.rebuild(points: data, displayCount: 7)
+        state.selectedIndex = 2
+        let token = state.animationToken
+        let edits: [(Int?, Bool)] = [(nil, false), (0, false), (3, true)]
+        for (index, shouldReset) in edits {
+            if let index { data[index] = point(index, value: 100) }
+            state.rebuild(points: data, displayCount: 7)
+            XCTAssertEqual(state.selectedIndex, shouldReset ? 6 : 2)
+            XCTAssertEqual(state.animationToken != token, shouldReset)
+        }
+        XCTAssertEqual(state.yMaxValue, 108, accuracy: 0.001)
+        XCTAssertEqual(data[3].id, original.id)
+        XCTAssertNotEqual(data[3], original)
+        XCTAssertEqual(data[3].sortKey, 3)
     }
 
-    func testChartMetrics_preservePaddingAndBarWidthLimits() {
-        var state = UsageChartState()
+    func testSelection_roundsClampsAndIgnoresNonfiniteInput() {
+        state.rebuild(points: points(7), displayCount: 7)
+        for (x, expected) in [(-100.0, 0), (0.49, 0), (0.5, 1), (3.2, 3), (100, 6)] {
+            state.selectedX = x
+            XCTAssertEqual(state.selectedIndex, expected, "x=\(x)")
+            XCTAssertEqual(state.selectedX, Double(expected))
+        }
+        for x in [Double.nan, .infinity] {
+            XCTAssertNil(state.index(for: x))
+            state.selectedX = x
+            XCTAssertEqual(state.selectedIndex, 6)
+        }
+        state.selectedX = nil
+        XCTAssertNil(state.selectedIndex)
+        for invalid in [-1, 7] {
+            state.selectedIndex = invalid
+            XCTAssertNil(state.selectedPoint)
+        }
+    }
+
+    func testMetrics_preserveDomainPaddingAndWidthLimits() {
+        for (count, upper) in [(-1, 0.5), (0, 0.5), (1, 0.5), (7, 6.5)] {
+            XCTAssertEqual(discreteDomain(forCount: count), -0.5...upper)
+        }
         XCTAssertEqual(state.barWidth, 20)
-        state.rebuild(points: points(count: 14), displayCount: 14)
-        XCTAssertEqual(state.barWidth, 260.0 / 14, accuracy: 0.001)
-        XCTAssertEqual(state.yMaxValue, 13 * 1.08, accuracy: 0.001)
-        state.rebuild(points: points(count: 100), displayCount: 100)
-        XCTAssertEqual(state.barWidth, 4)
-        state.rebuild(points: points(count: 1), displayCount: 7)
-        XCTAssertEqual(state.yMaxValue, 1)
-    }
-
-    private func points(count: Int) -> [UsageChartPoint] {
-        (0..<count).map { index in
-            UsageChartPoint(rawKey: "\(index)", displayLabel: "\(index)", value: Double(index), date: nil)
+        for (count, width, maximum) in [(14, 260.0 / 14, 13 * 1.08), (100, 4, 99 * 1.08), (1, 20, 1)] {
+            state.rebuild(points: points(count), displayCount: count)
+            XCTAssertEqual(state.barWidth, width, accuracy: 0.001)
+            XCTAssertEqual(state.yMaxValue, maximum, accuracy: 0.001)
         }
     }
 }

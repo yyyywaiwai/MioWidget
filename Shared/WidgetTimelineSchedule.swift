@@ -1,23 +1,17 @@
 import Foundation
 
-/// WidgetKit 非依存のスケジュール。更新完了の表示期限も次の取得時刻と分離して扱う。
+/// 更新完了の表示期限と次回の取得時刻は別に扱う。
 struct WidgetTimelineSchedule {
-    struct Entry {
-        let date: Date
-        let snapshot: WidgetSnapshot?
-    }
-
+    typealias Entry = (date: Date, snapshot: WidgetSnapshot?)
     static let refreshInterval: TimeInterval = 30 * 60
-
-    let entries: [Entry]
+    private(set) var entries: [Entry]
     let refreshDate: Date
 
     init(snapshot: WidgetSnapshot?, now: Date) {
-        var entries = [Entry(date: snapshot?.fetchedAt ?? now, snapshot: snapshot)]
-        if let snapshot, let successUntil = snapshot.successUntil, snapshot.showsSuccess(at: now) {
-            entries.append(Entry(date: successUntil, snapshot: snapshot.updatingSuccessUntil(nil)))
+        entries = [(snapshot?.fetchedAt ?? now, snapshot)]
+        if let snapshot, let expiry = snapshot.successUntil, expiry > now {
+            entries.append((expiry, snapshot.updatingSuccessUntil(nil)))
         }
-        self.entries = entries
         refreshDate = now.addingTimeInterval(Self.refreshInterval)
     }
 }

@@ -150,7 +150,7 @@ UI 変更時はホーム→別タブ→ホームの復帰、日別／月別、�
 
 - API のエンドポイントやペイロードを変更したら、[API 資料](docs/iij_endpoints.md)、共有モデル・変換処理、CLI とテストを同時に更新します。
 - HTTP 処理は `GAPIHTTPClient`、レスポンス型は `GAPIResponseModels`、画面用モデルへの変換は `MyIIJmioPayloadMapper`、認証とエンドポイントの組み立ては `MyIIJmioAPIClient` が担います。
-- `WidgetSnapshot`、`WidgetDataStore`、`WidgetSnapshot+Payload`、`WidgetTimelineSchedule` はモデル・保存・変換・時間計算を分担します。WidgetKit に依存しない計算は SwiftPM から検証します。
+- `WidgetSnapshot`、`AppGroup.snapshot`、`WidgetSnapshot+Payload`、`WidgetTimelineSchedule` はモデル・保存・変換・時間計算を分担します。WidgetKit に依存しない計算は SwiftPM から検証します。
 - `Tools/IIJFetcher/Sources/IIJFetcher` に共有コードのコピーを追加しないでください。`Shared/` または対象の本番ファイルへの相対シンボリックリンクを追加します。
 - `DataUsageParser` は30日表の HTML 専用です。GAPI の通常取得へ HTML 取得フォールバックを追加しないでください。
 

@@ -2,109 +2,70 @@ import SwiftUI
 
 struct BillDetailSheet: View {
     let viewModel: AppViewModel
-    private let entries: [BillSummaryResponse.BillEntry]
-    @State private var selectedEntry: BillSummaryResponse.BillEntry
+    let entries: [BillSummaryResponse.BillEntry]
+    @State private(set) var selected: BillSummaryResponse.BillEntry
     @Environment(\.dismiss) private var dismiss
-    @State private var loadState: LoadState = .loading
-
-    private enum LoadState {
-        case loading
-        case loaded(BillDetailResponse)
-        case failed(String)
-    }
-
-    init(
-        viewModel: AppViewModel, bill: BillSummaryResponse,
-        initialEntry: BillSummaryResponse.BillEntry
-    ) {
-        self.viewModel = viewModel
-        self.entries = bill.billList
-        // 開いた時の月を初期値にし、その後の月選択はシートが所有する。
-        _selectedEntry = State(initialValue: initialEntry)
-    }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color(.systemGroupedBackground)
-                    .ignoresSafeArea()
-                detailContent
-            }
-            .navigationTitle("\(selectedEntry.formattedMonth)の明細")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("閉じる") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
+            BillDetailPage(viewModel: viewModel, entry: selected)
+                // 月ごとに状態と読み込みタスクを分離し、遅れた応答で別月の明細を上書きしない。
+                .id(selected.id)
+                .navigationTitle("\(selected.formattedMonth)の明細")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("閉じる") { dismiss() }
+                    }
                     if entries.count > 1 {
-                        Menu {
-                            ForEach(entries) { entry in
-                                Button {
-                                    selectEntry(entry)
-                                } label: {
-                                    HStack {
-                                        Text(entry.formattedMonth)
-                                        if entry.id == selectedEntry.id {
-                                            Spacer()
-                                            Image(systemName: "checkmark")
-                                        }
+                        ToolbarItem(placement: .primaryAction) {
+                            Menu(selected.formattedMonth, systemImage: "calendar") {
+                                Picker("表示する月を選択", selection: $selected) {
+                                    ForEach(entries) { entry in
+                                        Text(entry.formattedMonth).tag(entry.id == selected.id ? selected : entry)
                                     }
                                 }
+                                .pickerStyle(.inline)
                             }
-                        } label: {
-                            Label(selectedEntry.formattedMonth, systemImage: "calendar")
-                                .labelStyle(.titleAndIcon)
+                            .labelStyle(.titleAndIcon)
+                            .accessibilityLabel("表示する月を選択")
                         }
-                        .accessibilityLabel("表示する月を選択")
                     }
                 }
-            }
-        }
-        .task(id: selectedEntry.id) {
-            await loadDetail(for: selectedEntry)
         }
     }
+}
 
-    @ViewBuilder
-    private var detailContent: some View {
-        switch loadState {
-        case .loading:
-            BillDetailLoadingView()
-        case .failed(let message):
-            ContentUnavailableView {
-                Label("請求明細を取得できませんでした", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            } actions: {
-                Button("再読み込み") {
-                    Task { await loadDetail(for: selectedEntry) }
+private struct BillDetailPage: View {
+    let viewModel: AppViewModel
+    let entry: BillSummaryResponse.BillEntry
+    @State private var result: Result<BillDetailResponse, Error>?
+    @State private var retry = 0
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            switch result {
+            case .none: BillDetailLoadingView()
+            case .success(let detail): BillDetailContentView(detail: detail)
+            case .failure(let error):
+                ContentUnavailableView {
+                    Label("請求明細を取得できませんでした", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(error.localizedDescription)
+                } actions: {
+                    Button("再読み込み") { retry += 1 }.buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
             }
-        case .loaded(let detail):
-            BillDetailContentView(detail: detail)
         }
-    }
-
-    private func selectEntry(_ entry: BillSummaryResponse.BillEntry) {
-        guard entry.id != selectedEntry.id else { return }
-        selectedEntry = entry
-        loadState = .loading
-    }
-
-    private func loadDetail(for entry: BillSummaryResponse.BillEntry) async {
-        loadState = .loading
-        let targetId = entry.id
-        do {
-            let detail = try await viewModel.fetchBillDetail(for: entry)
-            guard !Task.isCancelled, targetId == selectedEntry.id else { return }
-            loadState = .loaded(detail)
-        } catch {
-            guard targetId == selectedEntry.id else { return }
-            // シートを閉じたり別の月へ切り替えると .task がキャンセルされる。
-            // これは失敗ではないのでエラー表示せずそのまま抜ける。
-            guard !TaskCancellation.isCancellation(error) else { return }
-            loadState = .failed(error.localizedDescription)
+        .task(id: retry) {
+            result = nil
+            do {
+                let detail = try await viewModel.fetchBillDetail(for: entry)
+                if !Task.isCancelled { result = .success(detail) }
+            } catch {
+                guard !error.isRefreshCancellation else { return }
+                result = .failure(error)
+            }
         }
     }
 }

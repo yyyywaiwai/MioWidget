@@ -4,18 +4,22 @@ import XCTest
 
 final class GAPIResponseDecodingTests: XCTestCase {
     func testMissingCollections_DecodeToEmptyLists() throws {
-        let lineInfo: GAPILineInfoResponse = try decode(#"{"lineInfo":{}}"#)
-        let traffic: GAPIDataTrafficResponse = try decode(#"{"dataTraffic":{}}"#)
-        let contract: GAPIContractResponse = try decode(#"{"contract":{}}"#)
-        let fees: GAPIUsageFeeResponse = try decode("{}")
+        XCTAssertTrue(try decode(#"{"lineInfo":{}}"#, as: GAPILineInfoResponse.self).lineInfo.allLines.isEmpty)
+        XCTAssertTrue(try decode(#"{"dataTraffic":{}}"#, as: GAPIDataTrafficResponse.self).dataTraffic.resolvedLines.isEmpty)
+        XCTAssertTrue(try decode(#"{"contract":{}}"#, as: GAPIContractResponse.self).contract.allLines.isEmpty)
+        XCTAssertTrue(try decode("{}", as: GAPIUsageFeeResponse.self).billingSummary.isEmpty)
         let past: GAPIPastDataTrafficResponse = try decode("{}")
-
-        XCTAssertTrue(lineInfo.lineInfo.allLines.isEmpty)
-        XCTAssertTrue(traffic.dataTraffic.resolvedLines.isEmpty)
-        XCTAssertTrue(contract.contract.allLines.isEmpty)
-        XCTAssertTrue(fees.billingSummary.isEmpty)
         XCTAssertTrue(past.lastFiveMonthInfo.isEmpty)
         XCTAssertTrue(past.thisMonthDailyInfo.isEmpty)
+    }
+
+    func testWireFields_NullCollectionsDefaultWithoutMaskingMalformedData() throws {
+        let line: GAPITrafficLine = try decode(#"{"couponValue":null,"expireList":null}"#)
+        XCTAssertNil(line.couponValue)
+        XCTAssertTrue(line.expireList.isEmpty)
+        for json in [#"{"expireList":{}}"#, #"{"expireList":[{"dataUnit":1}]}"#, #"{"lineServiceCode":1}"#] {
+            XCTAssertThrowsError(try decode(json, as: GAPITrafficLine.self), json)
+        }
     }
 
     func testNumericFields_AcceptNumbersStringsAndCommaSeparatedAmounts() throws {
@@ -69,10 +73,8 @@ final class GAPIResponseDecodingTests: XCTestCase {
         """)
         let lines = response.dataTraffic.resolvedLines
         XCTAssertEqual(lines.map(\.id), ["line-1", "line-2"])
-        XCTAssertEqual(lines[0].planName, "first")
-        XCTAssertEqual(lines[0].serviceCode, "hdc-fixture")
-        XCTAssertEqual(lines[1].planName, "shared-plan")
-        XCTAssertEqual(lines[1].serviceCode, "hdd-fixture")
+        XCTAssertEqual(lines.map(\.planName), ["first", "shared-plan"])
+        XCTAssertEqual(lines.map(\.serviceCode), ["hdc-fixture", "hdd-fixture"])
     }
 
     func testTrafficMapping_ConvertsUnitsAndUsesExpiryFallback() throws {
@@ -89,7 +91,7 @@ final class GAPIResponseDecodingTests: XCTestCase {
         """)
         let lines = MyIIJmioPayloadMapper.top(dataTraffic: response).serviceInfoList
         XCTAssertEqual(lines.map(\.remainingDataGB), [1.5, 2, 3, nil])
-        XCTAssertEqual(lines[0].totalCapacity, 1024)
+        XCTAssertEqual(lines.first?.totalCapacity, 1024)
     }
 
     func testBillMapping_MatchesBillingNumberBeforeMonthAndFormatsAmounts() throws {
@@ -98,32 +100,24 @@ final class GAPIResponseDecodingTests: XCTestCase {
           {"billingNo":"first","billingMonth":"2026/08","billingTotalAmount":"100"},
           {"billingNo":"second","billingMonth":"2026/08","billingTotalAmount":"2,200",
             "detailDataList":[{"subTotal":2200,"detailItemList":[
-              {"amount":12.5,"unitPrice":2.25,"quantity":2}]}]}
+              {"amount":12.5,"unitPrice":2.25,"quantity":2}]}]},
+          {"billingNo":"large","detailDataList":[
+            {"subTotal":1e30,"detailItemList":[{"amount":1e30,"unitPrice":1e30}]}]}
         ]}
         """)
-        let entry = BillSummaryResponse.BillEntry(billingNumber: "second", month: "202608",
-                                                 totalAmount: nil, isUnpaid: nil)
-        let detail = try XCTUnwrap(MyIIJmioPayloadMapper.billDetail(entry: entry, usageFee: fees))
-        XCTAssertEqual(detail.totalAmount, 2200)
-        XCTAssertEqual(detail.monthText, "2026年8月")
-        XCTAssertEqual(detail.sections.first?.subtotalText, "2200円")
-        XCTAssertEqual(detail.sections.first?.items.first?.amountText, "12.5円")
-        XCTAssertEqual(detail.sections.first?.items.first?.unitPriceText, "2.25円")
-    }
+        func detail(_ number: String, month: String? = nil) throws -> BillDetailResponse {
+            let entry = BillSummaryResponse.BillEntry(billingNumber: number, month: month, totalAmount: nil, isUnpaid: nil)
+            return try XCTUnwrap(MyIIJmioPayloadMapper.billDetail(entry: entry, usageFee: fees))
+        }
+        let bill = try detail("second", month: "202608")
+        XCTAssertEqual(bill.totalAmount, 2200)
+        XCTAssertEqual(bill.monthText, "2026年8月")
+        XCTAssertEqual(bill.sections.first?.subtotalText, "2200円")
+        XCTAssertEqual(bill.sections.first?.items.first?.amountText, "12.5円")
+        XCTAssertEqual(bill.sections.first?.items.first?.unitPriceText, "2.25円")
 
-    func testBillMapping_LargeNumericAmountsDoNotOverflowIntegerFormatting() throws {
-        let fees: GAPIUsageFeeResponse = try decode("""
-        {"billingSummary":[{"billingNo":"fixture","detailDataList":[
-          {"subTotal":1e30,"detailItemList":[{"amount":1e30,"unitPrice":1e30}]}]}]}
-        """)
-        let entry = BillSummaryResponse.BillEntry(billingNumber: "fixture", month: nil,
-                                                 totalAmount: nil, isUnpaid: nil)
-        let detail = try XCTUnwrap(MyIIJmioPayloadMapper.billDetail(entry: entry, usageFee: fees))
-        XCTAssertTrue(try XCTUnwrap(detail.sections.first?.subtotalText).hasSuffix("円"))
-        XCTAssertTrue(try XCTUnwrap(detail.sections.first?.items.first?.amountText).hasSuffix("円"))
-    }
-
-    private func decode<T: Decodable>(_ json: String) throws -> T {
-        try JSONDecoder().decode(T.self, from: Data(json.utf8))
+        let large = try XCTUnwrap(detail("large").sections.first)
+        XCTAssertTrue(try XCTUnwrap(large.subtotalText).hasSuffix("円"))
+        XCTAssertTrue(try XCTUnwrap(large.items.first?.amountText).hasSuffix("円"))
     }
 }

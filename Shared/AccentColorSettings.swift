@@ -1,110 +1,47 @@
 import SwiftUI
 
-enum AccentRole: CaseIterable {
-    case monthlyChart
-    case dailyChart
-    case billingChart
-    case widgetRingNormal
-    case widgetRingWarning50
-    case widgetRingWarning20
-    case usageAlertWarning
-}
-
 struct AccentColorSettings: Codable, Equatable {
-    private enum CodingKeys: String, CodingKey {
-        case monthlyChart
-        case dailyChart
-        case billingChart
-        case widgetRingNormal
-        case widgetRingWarning50
-        case widgetRingWarning20
-        case usageAlertWarning
+    var monthlyChart: AccentPalette = .ocean
+    var dailyChart: AccentPalette = .sakura
+    var billingChart: AccentPalette = .ocean
+    var widgetRingNormal: AccentPalette = .forest
+    var widgetRingWarning50: AccentPalette = .citrus
+    var widgetRingWarning20: AccentPalette = .sunset
+    var usageAlertWarning: AccentPalette = .sunset
+
+    static let `default` = AccentColorSettings()
+
+    static let store = DefaultsStore<Self>("accentColor.preferences.v2")
+
+    static func load() -> Self {
+        if let saved = store.load() { return saved }
+        let defaults = AppGroup.userDefaults ?? .standard
+        guard let raw = defaults.string(forKey: "accentColor.preference"),
+              let color = AccentPalette(rawValue: raw == "mioBlue" ? "ocean" : raw) else { return .default }
+        let migrated = Self(monthlyChart: color, dailyChart: color, billingChart: color, widgetRingNormal: color,
+                            widgetRingWarning50: color, widgetRingWarning20: color, usageAlertWarning: color)
+        store.save(migrated)
+        return migrated
     }
 
-    var monthlyChart: AccentPalette
-    var dailyChart: AccentPalette
-    var billingChart: AccentPalette
-    var widgetRingNormal: AccentPalette
-    var widgetRingWarning50: AccentPalette
-    var widgetRingWarning20: AccentPalette
-    var usageAlertWarning: AccentPalette
-
-    static let `default` = AccentColorSettings(
-        monthlyChart: .ocean,
-        dailyChart: .sakura,
-        billingChart: .ocean,
-        widgetRingNormal: .forest,
-        widgetRingWarning50: .citrus,
-        widgetRingWarning20: .sunset,
-        usageAlertWarning: .sunset
-    )
-
-    init(
-        monthlyChart: AccentPalette,
-        dailyChart: AccentPalette,
-        billingChart: AccentPalette,
-        widgetRingNormal: AccentPalette,
-        widgetRingWarning50: AccentPalette,
-        widgetRingWarning20: AccentPalette,
-        usageAlertWarning: AccentPalette
-    ) {
-        self.monthlyChart = monthlyChart
-        self.dailyChart = dailyChart
-        self.billingChart = billingChart
-        self.widgetRingNormal = widgetRingNormal
-        self.widgetRingWarning50 = widgetRingWarning50
-        self.widgetRingWarning20 = widgetRingWarning20
-        self.usageAlertWarning = usageAlertWarning
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        monthlyChart = try container.decode(AccentPalette.self, forKey: .monthlyChart)
-        dailyChart = try container.decode(AccentPalette.self, forKey: .dailyChart)
-        billingChart = try container.decodeIfPresent(AccentPalette.self, forKey: .billingChart) ?? .ocean
-        widgetRingNormal = try container.decode(AccentPalette.self, forKey: .widgetRingNormal)
-        widgetRingWarning50 = try container.decode(AccentPalette.self, forKey: .widgetRingWarning50)
-        widgetRingWarning20 = try container.decode(AccentPalette.self, forKey: .widgetRingWarning20)
-        usageAlertWarning = try container.decodeIfPresent(AccentPalette.self, forKey: .usageAlertWarning) ?? .sunset
-    }
-
-    init(fill palette: AccentPalette) {
-        self.init(
-            monthlyChart: palette,
-            dailyChart: palette,
-            billingChart: palette,
-            widgetRingNormal: palette,
-            widgetRingWarning50: palette,
-            widgetRingWarning20: palette,
-            usageAlertWarning: palette
-        )
-    }
-
-    func palette(for role: AccentRole) -> AccentPalette {
-        switch role {
-        case .monthlyChart:
-            return monthlyChart
-        case .dailyChart:
-            return dailyChart
-        case .billingChart:
-            return billingChart
-        case .widgetRingNormal:
-            return widgetRingNormal
-        case .widgetRingWarning50:
-            return widgetRingWarning50
-        case .widgetRingWarning20:
-            return widgetRingWarning20
-        case .usageAlertWarning:
-            return usageAlertWarning
-        }
-    }
+    subscript(_ period: UsageChartDefault) -> AccentPalette { period == .monthly ? monthlyChart : dailyChart }
 
     func widgetRingColors(for ratio: Double) -> [Color] {
-        if ratio <= 0.20 {
-            return widgetRingWarning20.widgetRingGradient
-        } else if ratio <= 0.50 {
-            return widgetRingWarning50.widgetRingGradient
-        }
-        return widgetRingNormal.widgetRingGradient
+        let palette = ratio <= 0.2 ? widgetRingWarning20 : ratio <= 0.5 ? widgetRingWarning50 : widgetRingNormal
+        return palette.chartGradient.map { $0.opacity(0.98) }
+    }
+}
+
+extension AccentColorSettings {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        monthlyChart = try values.decode(AccentPalette.self, forKey: .monthlyChart)
+        dailyChart = try values.decode(AccentPalette.self, forKey: .dailyChart)
+        widgetRingNormal = try values.decode(AccentPalette.self, forKey: .widgetRingNormal)
+        widgetRingWarning50 = try values.decode(AccentPalette.self, forKey: .widgetRingWarning50)
+        widgetRingWarning20 = try values.decode(AccentPalette.self, forKey: .widgetRingWarning20)
+        // 初期の v2 には請求とアラートの色がない。
+        billingChart = try values.decodeIfPresent(AccentPalette.self, forKey: .billingChart) ?? billingChart
+        usageAlertWarning = try values.decodeIfPresent(AccentPalette.self, forKey: .usageAlertWarning) ?? usageAlertWarning
     }
 }

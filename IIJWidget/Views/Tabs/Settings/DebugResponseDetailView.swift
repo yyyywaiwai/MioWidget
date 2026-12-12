@@ -1,66 +1,53 @@
 import SwiftUI
 
 struct DebugResponseDetailView: View {
-    enum DisplayMode: String, CaseIterable {
-        case raw = "生データ"
-        case formatted = "整形後"
-    }
-
     let record: DebugResponseRecord
-    @State private var displayMode: DisplayMode = .raw
+    @State private var formatted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(record.title)
-                    .font(.headline)
-                Text(record.path)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("取得: \(DebugDateFormatter.string(from: record.capturedAt))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text(record.category.rawValue)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(record.category == .api ? Color.blue.opacity(0.12) : Color.orange.opacity(0.14))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
+            record.header(detail: true).frame(maxWidth: .infinity, alignment: .leading)
             if record.formattedText != nil {
-                Picker("", selection: $displayMode) {
-                    ForEach(DisplayMode.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
+                Picker("", selection: $formatted) {
+                    Text("生データ").tag(false)
+                    Text("整形後").tag(true)
                 }
                 .pickerStyle(.segmented)
             }
-
             Divider()
-
             ScrollView {
-                Text(displayedText)
-                    .font(.system(.body, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 4)
+                Text(formatted ? record.formattedText ?? record.rawText : record.rawText)
+                    .debugContent().padding(.vertical, 4)
             }
-
             Spacer(minLength: 0)
         }
-        .padding()
-        .navigationTitle(record.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .padding().navigationTitle(record.title).navigationBarTitleDisplayMode(.inline)
     }
+}
 
-    private var displayedText: String {
-        switch displayMode {
-        case .raw:
-            return record.rawText
-        case .formatted:
-            return record.formattedText ?? record.rawText
+extension Text {
+    func debugContent() -> some View {
+        font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension DebugResponseRecord {
+    func header(detail: Bool) -> some View {
+        let tint: Color = category == .api ? .blue.opacity(detail ? 0.12 : 0.1) : .orange.opacity(detail ? 0.14 : 0.12)
+        let badge = Text(category.rawValue).font(.caption.weight(.semibold))
+            .padding(.horizontal, 8).padding(.vertical, detail ? 4 : 2)
+            .background(tint, in: RoundedRectangle(cornerRadius: 8))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(detail ? .headline : .subheadline.weight(.semibold))
+                if !detail {
+                    Spacer()
+                    badge
+                }
+            }
+            Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(detail ? nil : 1)
+            Text(detail ? "取得: \(capturedAt.debugTime)" : capturedAt.debugTime).font(.caption2).foregroundStyle(.secondary)
+            if detail { badge }
         }
     }
 }

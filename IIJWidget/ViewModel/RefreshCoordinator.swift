@@ -1,61 +1,49 @@
 import Foundation
 
-/// Serializes refresh work independently of the lifetime of a SwiftUI task.
-/// A session reset invalidates both active work and callers waiting to start work.
+/// SwiftUI の呼び出し元から独立したタスクで更新を直列化する。
 @MainActor
 final class RefreshCoordinator<Trigger: Equatable> {
-    private struct InFlight {
-        let id: UUID
-        let trigger: Trigger
-        let task: Task<Result<Void, Error>, Never>
-    }
+    typealias Outcome = Result<Void, Error>
+    private var inFlight: (trigger: Trigger, task: Task<Outcome, Never>)?
+    private(set) var generation = UUID()
 
-    private var inFlight: InFlight?
-    private var generation = UUID()
-
-    func run(
-        trigger: Trigger,
-        canJoin: (Trigger) -> Bool,
-        operation: @escaping @MainActor () async -> Result<Void, Error>
-    ) async -> Result<Void, Error> {
-        let requestedGeneration = generation
+    func run(trigger: Trigger, canJoin: (Trigger) -> Bool,
+             operation: @escaping @MainActor () async -> Outcome) async -> Outcome {
+        let session = generation
+        let cancelled = Outcome.failure(CancellationError())
         while let current = inFlight {
             let result = await current.task.value
-            guard generation == requestedGeneration else {
-                return .failure(CancellationError())
-            }
-            if current.trigger == trigger || canJoin(current.trigger) {
-                return result
-            }
+            guard generation == session else { return cancelled }
+            if current.trigger == trigger || canJoin(current.trigger) { return result }
         }
-        guard !Task.isCancelled, generation == requestedGeneration else {
-            return .failure(CancellationError())
-        }
+        guard !Task.isCancelled else { return cancelled }
 
-        let id = UUID()
-        let task = Task<Result<Void, Error>, Never> { @MainActor [weak self] in
-            defer {
-                // A cancelled task may finish after a new session's task started.
-                if self?.inFlight?.id == id {
-                    self?.inFlight = nil
-                }
-            }
-            guard !Task.isCancelled, self?.generation == requestedGeneration else {
-                return .failure(CancellationError())
-            }
+        let task = Task { @MainActor [weak self] in
+            guard self?.generation == session, !Task.isCancelled else { return cancelled }
+            // 同じ世代では完了まで次のタスクは開始しない。ログアウト後の新タスクには触れない。
+            defer { if self?.generation == session { self?.inFlight = nil } }
             return await operation()
         }
-        inFlight = InFlight(id: id, trigger: trigger, task: task)
+        inFlight = (trigger, task)
         let result = await task.value
-        guard generation == requestedGeneration else {
-            return .failure(CancellationError())
-        }
-        return result
+        return generation == session ? result : cancelled
     }
 
     func cancel() {
         generation = UUID()
         inFlight?.task.cancel()
         inFlight = nil
+    }
+}
+
+extension Error {
+    var isRefreshCancellation: Bool {
+        if Task.isCancelled || self is CancellationError { return true }
+        var current: NSError? = self as NSError
+        while let cause = current {
+            if cause.domain == NSURLErrorDomain, cause.code == NSURLErrorCancelled { return true }
+            current = cause.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
     }
 }

@@ -1,96 +1,53 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var viewModel = AppViewModel()
+    @State private var viewModel = AppViewModel()
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
     @State private var selectedSection: AppSection = .home
     @State private var isOnboardingPresented = false
-    @State private var errorToastID = UUID()
-    @State private var dismissedErrorToastID: UUID?
+    @State private var dismissedError: UUID?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let state = viewModel.state
         NavigationStack {
-            MainTabView(
-                viewModel: viewModel,
-                selectedSection: $selectedSection,
-                hasCompletedOnboarding: $hasCompletedOnboarding,
-                payload: loadedPayload,
-                presentOnboarding: { isOnboardingPresented = true }
-            )
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        viewModel.refreshManually()
-                    } label: {
-                        if isLoading {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Label("最新取得", systemImage: "arrow.clockwise")
+            MainTabView(viewModel: viewModel, selectedSection: $selectedSection,
+                        hasCompletedOnboarding: $hasCompletedOnboarding) { isOnboardingPresented = true }
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button(action: viewModel.refreshManually) {
+                            if state.isLoading { ProgressView().controlSize(.small) }
+                            else { Label("最新取得", systemImage: "arrow.clockwise") }
                         }
+                        .disabled(!viewModel.canSubmit)
                     }
-                    .disabled(!viewModel.canSubmit)
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let message = errorMessage, dismissedErrorToastID != errorToastID {
-                    StateFeedbackBanner(message: message) {
-                        dismissedErrorToastID = errorToastID
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if case .failed(let message, let id) = state, id != dismissedError {
+                        StateFeedbackBanner(message: message) { dismissedError = id }
+                            .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.sm)
+                            .padding(.bottom, AppSpacing.xl).transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    .padding(.horizontal, AppSpacing.lg)
-                    .padding(.vertical, AppSpacing.sm)
-                    .padding(.bottom, AppSpacing.xl)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-            }
-            .overlay {
-                if isLoading && loadedPayload == nil {
-                    LoadingOverlay()
-                }
-            }
-            .navigationTitle(selectedSection.title)
-            .navigationBarTitleDisplayMode(.inline)
+                .overlay { if state.isLoading && viewModel.payload == nil { LoadingOverlay() } }
+                .navigationTitle(selectedSection.rawValue).navigationBarTitleDisplayMode(.inline)
         }
         .fullScreenCover(isPresented: $isOnboardingPresented) {
             OnboardingFlowView(viewModel: viewModel) {
                 hasCompletedOnboarding = true
                 isOnboardingPresented = false
             }
-            .interactiveDismissDisabled(true)
+            .interactiveDismissDisabled()
         }
-        .onAppear {
-            evaluateOnboardingPresentation()
+        .onChange(of: viewModel.hasStoredCredentials, initial: true) {
+            if !hasCompletedOnboarding && !viewModel.hasStoredCredentials { isOnboardingPresented = true }
         }
-        .task {
-            await viewModel.triggerAutomaticRefreshIfNeeded()
+        .task { await viewModel.triggerAutomaticRefreshIfNeeded() }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active { Task { await viewModel.triggerAutomaticRefreshIfNeeded() } }
         }
-        .onChange(of: scenePhase) { _, newPhase in
-            guard newPhase == .active else { return }
-            Task { await viewModel.triggerAutomaticRefreshIfNeeded() }
-        }
-        .onReceive(viewModel.$state) { state in
-            guard case .failed = state else { return }
-            errorToastID = UUID()
-            dismissedErrorToastID = nil
-        }
-        .onChange(of: viewModel.hasStoredCredentials) { _, _ in
-            evaluateOnboardingPresentation()
-        }
-        .sensoryFeedback(.error, trigger: errorToastID)
-    }
-
-    private var loadedPayload: AggregatePayload? { viewModel.state.payload }
-    private var isLoading: Bool { viewModel.state.isLoading }
-    private var errorMessage: String? { viewModel.state.errorMessage }
-
-    private func evaluateOnboardingPresentation() {
-        if !hasCompletedOnboarding && !viewModel.hasStoredCredentials {
-            isOnboardingPresented = true
-        }
+        .sensoryFeedback(.error, trigger: state.errorID) { _, newID in newID != nil }
     }
 }
 
-#Preview {
-    ContentView()
-}
+#Preview { ContentView() }

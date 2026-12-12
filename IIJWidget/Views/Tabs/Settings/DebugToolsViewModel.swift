@@ -1,51 +1,20 @@
 import Foundation
-import Observation
 
-@Observable
-@MainActor
-final class DebugToolsViewModel {
-    private(set) var aggregatePayloadUpdatedAt: Date?
-    private(set) var aggregatePayloadText: String?
-    private(set) var widgetSnapshotUpdatedAt: Date?
-    private(set) var widgetSnapshotText: String?
-    private(set) var responses: [DebugResponseRecord] = []
-    private(set) var cookies: [HTTPCookie] = []
+/// 表示・再読込時にのみキャッシュを読み込み、JSON を整形する。
+struct DebugToolsViewModel {
+    typealias Cache = (title: String, updatedAt: Date?, text: String?)
+    let caches: [Cache]
+    let responses = DebugResponseStore.shared.load()
+    let cookies: [HTTPCookie]
 
-    private let payloadStore = AggregatePayloadStore()
-    private let widgetStore = WidgetDataStore()
-    private let responseStore = DebugResponseStore.shared
-    private let cookieStorage = HTTPCookieStorage.sharedCookieStorage(
-        forGroupContainerIdentifier: AppGroup.identifier
-    )
-
-    func reload() {
-        let payload = payloadStore.load()
-        let snapshot = widgetStore.loadSnapshot()
-        aggregatePayloadUpdatedAt = payload?.fetchedAt
-        widgetSnapshotUpdatedAt = snapshot?.fetchedAt
-
-        // Serialize once per reload, rather than during SwiftUI body evaluation.
-        aggregatePayloadText = payload.flatMap { DebugPrettyFormatter.prettyJSONString($0) }
-        widgetSnapshotText = snapshot.flatMap { DebugPrettyFormatter.prettyJSONString($0) }
-        responses = responseStore.load()
-        cookies = (cookieStorage.cookies ?? []).sorted { lhs, rhs in
-            (lhs.name, lhs.domain, lhs.path) < (rhs.name, rhs.domain, rhs.path)
-        }
+    init() {
+        let payload = AppGroup.payload.load()
+        let snapshot = AppGroup.snapshot.load()
+        caches = [
+            ("AggregatePayload", payload?.fetchedAt, payload.flatMap { DebugPrettyFormatter.prettyJSONString($0) }),
+            ("WidgetSnapshot", snapshot?.fetchedAt, snapshot.flatMap { DebugPrettyFormatter.prettyJSONString($0) })
+        ]
+        let storage = HTTPCookieStorage.sharedCookieStorage(forGroupContainerIdentifier: AppGroup.identifier)
+        cookies = (storage.cookies ?? []).sorted { ($0.name, $0.domain, $0.path) < ($1.name, $1.domain, $1.path) }
     }
-
-    func clearCaches() {
-        payloadStore.clear()
-        widgetStore.clear()
-        reload()
-    }
-
-    func clearResponses() {
-        responseStore.clear()
-        reload()
-    }
-}
-
-extension HTTPCookie {
-    /// A cookie's identity includes its path; names can repeat within one domain.
-    var debugIdentifier: String { "\(name)@\(domain)\(path)" }
 }

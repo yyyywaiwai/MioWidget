@@ -2,37 +2,84 @@ import SwiftUI
 
 struct BillDetailContentView: View {
     let detail: BillDetailResponse
+    private let heading = Font.system(.headline, design: .rounded, weight: .bold)
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                BillDetailSummaryView(detail: detail)
-                if !detail.taxBreakdowns.isEmpty {
-                    BillTaxBreakdownView(breakdowns: detail.taxBreakdowns)
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    Text(detail.monthText).font(heading)
+                    Text(detail.totalAmountText).billTotal()
                 }
-                ForEach(detail.sections) { section in
-                    BillDetailSectionView(section: section)
+                .frame(maxWidth: .infinity, alignment: .leading).padding()
+                .cardSurface(cornerRadius: AppRadius.md)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(detail.monthText)の合計").accessibilityValue(detail.totalAmountText)
+
+                if !detail.taxBreakdowns.isEmpty {
+                    section("税区分", rows: detail.taxBreakdowns, tax: true) { tax in
+                        row {
+                            Text(tax.label)
+                            if let label = tax.taxLabel, !label.isEmpty { caption(label) }
+                        } amounts: {
+                            Text(tax.amountText).bold()
+                            if let amount = tax.taxAmountText { caption(amount) }
+                        }
+                    }
+                }
+                ForEach(detail.sections) { group in
+                    section(group.title, rows: group.items, subtotal: group.subtotalText) { item in
+                        row(item: true) {
+                            Text(item.title).font(.subheadline.weight(.semibold))
+                            if let detail = item.detail { caption(detail) }
+                        } amounts: {
+                            if let quantity = item.quantityText { caption("数量 \(quantity)") }
+                            if let unit = item.unitPriceText { caption("単価 \(unit)") }
+                            if let amount = item.amountText { Text(amount).font(.body.bold()) }
+                        }
+                    }
                 }
             }
             .padding()
         }
     }
-}
 
-struct BillDetailLoadingView: View {
-    var body: some View {
-        // 単なるスピナーではなく最終的なレイアウトを模したスケルトンを出し、
-        // 読み込み完了時のガタつきを抑える。
-        ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                BillDetailSkeletonCard(lineWidths: [0.35, 0.6])
-                BillDetailSkeletonCard(lineWidths: [0.3, 0.9, 0.75])
-                BillDetailSkeletonCard(lineWidths: [0.3, 0.85, 0.7, 0.8])
+    private func section<Item: Identifiable, Content: View>(
+        _ title: String, rows: [Item], tax: Bool = false, subtotal: String? = nil,
+        @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: tax ? AppSpacing.sm : AppSpacing.md) {
+            Text(title).font(heading).accessibilityAddTraits(.isHeader)
+            ForEach(rows) { item in
+                content(item)
+                if item.id != rows.last?.id { Divider() }
             }
-            .padding()
+            if let subtotal {
+                row {
+                    Text("小計").font(.subheadline).foregroundStyle(.secondary)
+                } amounts: {
+                    Text(subtotal).font(heading)
+                }
+            }
         }
-        .disabled(true)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("請求明細を読み込み中")
+        .padding().frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(cornerRadius: AppRadius.md, material: tax ? .ultraThinMaterial : .regularMaterial,
+                     elevation: tax ? .flat : .raised)
+    }
+
+    private func row<Label: View, Amounts: View>(
+        item: Bool = false, @ViewBuilder label: () -> Label, @ViewBuilder amounts: () -> Amounts
+    ) -> some View {
+        HStack(alignment: item ? .top : .center, spacing: item ? AppSpacing.md : nil) {
+            VStack(alignment: .leading, spacing: item ? AppSpacing.xs : nil, content: label)
+            Spacer(minLength: AppSpacing.sm)
+            VStack(alignment: .trailing, spacing: item ? AppSpacing.xs : nil, content: amounts)
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary)
     }
 }

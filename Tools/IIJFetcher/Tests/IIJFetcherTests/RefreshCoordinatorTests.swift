@@ -4,191 +4,98 @@ import XCTest
 @MainActor
 final class RefreshCoordinatorTests: XCTestCase {
     private enum Trigger { case automatic, manual, history }
+    private let coordinator = RefreshCoordinator<Trigger>()
 
-    /// Suspension is explicit so these tests never rely on network or timer delays.
-    private final class Gate {
-        var isWaiting = false
+    /// 通信やタイマーに依存せず、実行中の更新を明示的に止める。
+    @MainActor private final class Gate {
+        let waiting = XCTestExpectation(description: "refresh suspended")
         private var continuation: CheckedContinuation<Void, Never>?
 
         func wait() async {
             await withCheckedContinuation {
                 continuation = $0
-                isWaiting = true
+                waiting.fulfill()
             }
         }
 
-        func open() {
-            continuation?.resume()
-            continuation = nil
-        }
+        func open() { continuation?.resume() }
     }
 
-    private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<10_000 {
-            if condition() { return }
-            await Task.yield()
+    /// 操作の開始ではなく、呼び出し元が MainActor 上で run に入るまで待つ。
+    private func request(_ trigger: Trigger, operation: @escaping @MainActor () async -> Void) async
+        -> Task<Result<Void, Error>, Never> {
+        let requested = expectation(description: "request started")
+        let task = Task {
+            requested.fulfill()
+            return await coordinator.run(trigger: trigger, canJoin: { trigger == .automatic && $0 != .history }) {
+                await operation()
+                return .success(())
+            }
         }
-        XCTFail("Expected task did not reach its suspension point")
+        await fulfillment(of: [requested], timeout: 3)
+        return task
     }
 
-    func testSameTrigger_JoinsExistingWork() async throws {
-        let coordinator = RefreshCoordinator<Trigger>()
-        let gate = Gate()
-        var calls = 0
-        let first = Task {
-            await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-                calls += 1
+    func testConcurrentRefresh_JoinsCompatibleWorkAndQueuesOtherTriggers() async throws {
+        let cases: [(Trigger, Trigger, Bool)] = [
+            (.manual, .manual, true), (.manual, .automatic, true), (.manual, .history, false),
+            (.automatic, .manual, false), (.history, .automatic, false)
+        ]
+        for (initial, next, joins) in cases {
+            let gate = Gate()
+            var events: [String] = []
+            let first = await request(initial) {
+                events.append("start")
                 await gate.wait()
-                return .success(())
+                events.append("end")
             }
+            await fulfillment(of: [gate.waiting], timeout: 3)
+            let second = await request(next) { events.append("second") }
+            XCTAssertEqual(events, ["start"], "\(initial) → \(next)")
+            gate.open()
+            try await first.value.get()
+            try await second.value.get()
+            XCTAssertEqual(events, joins ? ["start", "end"] : ["start", "end", "second"], "\(initial) → \(next)")
         }
-        await waitUntil { gate.isWaiting }
-        var joined = false
-        let second = Task {
-            joined = true
-            return await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-                calls += 1
-                return .success(())
-            }
-        }
-        await waitUntil { joined }
-        gate.open()
-        try await first.value.get()
-        try await second.value.get()
-        XCTAssertEqual(calls, 1)
-    }
-
-    func testDifferentTrigger_WaitsThenRuns() async throws {
-        let coordinator = RefreshCoordinator<Trigger>()
-        let gate = Gate()
-        var events: [String] = []
-        let first = Task {
-            await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-                events.append("manual-start")
-                await gate.wait()
-                events.append("manual-end")
-                return .success(())
-            }
-        }
-        await waitUntil { gate.isWaiting }
-        var queued = false
-        let second = Task {
-            queued = true
-            return await coordinator.run(trigger: .history, canJoin: { _ in false }) {
-                events.append("history")
-                return .success(())
-            }
-        }
-        await waitUntil { queued }
-        XCTAssertEqual(events, ["manual-start"])
-        gate.open()
-        try await first.value.get()
-        try await second.value.get()
-        XCTAssertEqual(events, ["manual-start", "manual-end", "history"])
-    }
-
-    func testCompatibleAutomaticTrigger_JoinsManualRefresh() async throws {
-        let coordinator = RefreshCoordinator<Trigger>()
-        let gate = Gate()
-        let first = Task {
-            await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-                await gate.wait()
-                return .success(())
-            }
-        }
-        await waitUntil { gate.isWaiting }
-        var joined = false
-        let second = Task {
-            joined = true
-            return await coordinator.run(trigger: .automatic, canJoin: { $0 != .history }) {
-                XCTFail("Automatic refresh should share manual work")
-                return .success(())
-            }
-        }
-        await waitUntil { joined }
-        gate.open()
-        try await first.value.get()
-        try await second.value.get()
     }
 
     func testCallerCancellation_DoesNotCancelOwnedRefresh() async throws {
-        let coordinator = RefreshCoordinator<Trigger>()
         let gate = Gate()
-        let caller = Task {
-            await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-                await gate.wait()
-                XCTAssertFalse(Task.isCancelled)
-                return .success(())
-            }
+        let caller = await request(.manual) {
+            await gate.wait()
+            XCTAssertFalse(Task.isCancelled)
         }
-        await waitUntil { gate.isWaiting }
+        await fulfillment(of: [gate.waiting], timeout: 3)
         caller.cancel()
         gate.open()
         try await caller.value.get()
     }
 
     func testSessionReset_InvalidatesQueuedWorkAndPreservesNewTask() async throws {
-        let coordinator = RefreshCoordinator<Trigger>()
-        let oldGate = Gate()
-        let newGate = Gate()
-        let old = Task {
-            await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-                await oldGate.wait()
-                return .success(()) // Simulate a dependency that ignores cancellation.
-            }
-        }
-        await waitUntil { oldGate.isWaiting }
-        var queued = false
-        let waiting = Task {
-            queued = true
-            return await coordinator.run(trigger: .history, canJoin: { _ in false }) {
-                XCTFail("A request from the logged-out session must not run")
-                return .success(())
-            }
-        }
-        await waitUntil { queued }
+        let oldGate = Gate(), newGate = Gate()
+        let old = await request(.manual) { await oldGate.wait() } // 依存先がキャンセルを無視する場合。
+        await fulfillment(of: [oldGate.waiting], timeout: 3)
+        let waiting = await request(.history) { XCTFail("Logged-out request ran") }
         coordinator.cancel()
-        let fresh = Task {
-            await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-                await newGate.wait()
-                return .success(())
-            }
-        }
-        await waitUntil { newGate.isWaiting }
+        let fresh = await request(.manual) { await newGate.wait() }
+        await fulfillment(of: [newGate.waiting], timeout: 3)
         oldGate.open()
         for result in [await old.value, await waiting.value] {
-            guard case .failure(let error) = result else {
-                XCTFail("Session reset must return cancellation")
-                continue
-            }
-            XCTAssertTrue(error is CancellationError)
+            XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError) }
         }
-        var joiningNew = false
-        let joinNew = Task {
-            joiningNew = true
-            return await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-                XCTFail("Old completion must not clear the new in-flight task")
-                return .success(())
-            }
-        }
-        await waitUntil { joiningNew }
+        let joining = await request(.manual) { XCTFail("Old completion cleared new work") }
         newGate.open()
         try await fresh.value.get()
-        try await joinNew.value.get()
+        try await joining.value.get()
     }
 
     func testSessionReset_BeforeOperationStartsSkipsInvalidatedWork() async throws {
         guard #available(macOS 26.0, *) else {
             throw XCTSkip("A deterministic pre-start cancellation requires Task.immediate")
         }
-
-        let coordinator = RefreshCoordinator<Trigger>()
         var requested = false
         var calls = 0
-
-        // Start run() synchronously until it awaits its owned task. Since both this
-        // test and the owned task use MainActor, that task cannot begin until we
-        // yield below; cancel() therefore always precedes operation() without sleeps.
+        // run が所有する MainActor タスクの開始前、最初の中断点でリセットする。
         let invalidated = Task.immediate { @MainActor in
             requested = true
             return await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
@@ -198,35 +105,21 @@ final class RefreshCoordinatorTests: XCTestCase {
         }
         XCTAssertTrue(requested)
         XCTAssertEqual(calls, 0)
-
         coordinator.cancel()
         let result = await invalidated.value
-        guard case .failure(let error) = result else {
-            return XCTFail("Invalidated work must return cancellation")
-        }
-        XCTAssertTrue(error is CancellationError)
-        XCTAssertEqual(calls, 0, "Cancellation must skip the operation's initial side effects")
-
-        let fresh = await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-            calls += 1
-            return .success(())
-        }
-        try fresh.get()
-        XCTAssertEqual(calls, 1, "The new session must still be able to refresh")
+        XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(calls, 0)
+        try await request(.manual) { calls += 1 }.value.get()
+        XCTAssertEqual(calls, 1)
     }
 
     func testFailure_ReleasesSlotForRetry() async throws {
-        let coordinator = RefreshCoordinator<Trigger>()
         let failed = await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
             .failure(CocoaError(.fileReadUnknown))
         }
-        guard case .failure = failed else { return XCTFail("Expected failure") }
+        XCTAssertThrowsError(try failed.get()) { XCTAssertEqual(($0 as? CocoaError)?.code, .fileReadUnknown) }
         var retried = false
-        let retry = await coordinator.run(trigger: .manual, canJoin: { _ in false }) {
-            retried = true
-            return .success(())
-        }
-        try retry.get()
+        try await request(.manual) { retried = true }.value.get()
         XCTAssertTrue(retried)
     }
 }

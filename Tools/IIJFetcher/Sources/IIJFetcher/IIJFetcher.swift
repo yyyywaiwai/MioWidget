@@ -21,13 +21,7 @@ struct IIJFetcherCLI {
             let client = MyIIJmioAPIClient(debugResponsesEnabled: false, persistSession: false)
             let gapi = try await client.fetchAll(credentials: credentials, forceUpdate: true)
             let daily = ThirtyDayUsageClient(debugResponsesEnabled: false)
-            let history: [DailyUsageService]
-            do {
-                history = try await daily.fetchThirtyDays()
-            } catch {
-                guard daily.isAuthenticationError(error) else { throw error }
-                history = try await daily.fetchThirtyDays(credentials: credentials)
-            }
+            let history = try await daily.fetchThirtyDays(retryingWith: credentials)
             let normalized = try DailyUsageMerger.match(history: history, lines: gapi.top.serviceInfoList)
             let merged = DailyUsageMerger.merge(history: normalized, current: gapi.dailyUsage)
             guard !gapi.top.serviceInfoList.isEmpty, !gapi.monthlyUsage.isEmpty,

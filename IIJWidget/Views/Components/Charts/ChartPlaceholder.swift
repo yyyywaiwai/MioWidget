@@ -5,13 +5,10 @@ struct ChartPlaceholder: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: "chart.bar.doc.horizontal")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            Image(systemName: "chart.bar.doc.horizontal").font(.title3)
+            Text(text).font(.footnote)
         }
+        .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, minHeight: 160)
     }
 }

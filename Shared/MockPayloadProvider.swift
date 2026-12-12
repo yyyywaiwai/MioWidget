@@ -1,366 +1,83 @@
 import Foundation
 
-enum MockPayloadProvider {
-    static let credentials = Credentials(
-        mioId: "iiyokoiyo@example.com",
-        password: "810"
-    )
-
-    static func isMockCredentials(_ credentials: Credentials) -> Bool {
-        credentials.mioId.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(self.credentials.mioId) == .orderedSame
-            && credentials.password.trimmingCharacters(in: .whitespacesAndNewlines) == self.credentials.password
+extension Credentials {
+    var isMock: Bool {
+        let demo = MockPayloadProvider.credentials
+        return mioId.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(demo.mioId) == .orderedSame
+            && password.trimmingCharacters(in: .whitespacesAndNewlines) == demo.password
     }
+}
+
+enum MockPayloadProvider {
+    static let credentials = Credentials(mioId: "iiyokoiyo@example.com", password: "810")
 
     static func aggregatePayload() -> AggregatePayload {
-        let services = sampleServices()
-        let bill = sampleBill()
-        let status = sampleServiceStatus()
-        let monthly = sampleMonthlyUsage()
-        let daily = sampleDailyUsage()
+        let id = "hdu92847356", phone = "070-5283-7491"
+        let line = TrafficSummary.ServiceInfo(id: id, serviceCode: "hdc92847349", groupServiceCode: nil,
+                                             totalCapacity: 10, remainingDataGB: 1.8, planName: "ギガプラン", phoneNo: phone)
+        let status = ServiceStatusResponse.ServiceStatus(id: id, simInfoList: [.init(simType: "SIM", status: "利用中")],
+                                                        serviceCodePrefix: "hdc", planCode: "CN1000", status: "利用中")
+        let bills = [("111015580113", 1404), ("111005999429", 1404), ("110996481070", 904),
+                     ("110987036127", 904), ("110977637436", 904), ("110968293003", 903),
+                     ("110959041819", 903), ("110949886453", 1349), ("110939799284", 4353)]
+        let bill = BillSummaryResponse(billList: bills.enumerated().map { index, row in
+            .init(billingNumber: row.0, month: String(202511 - index), totalAmount: row.1, isUnpaid: false)
+        })
 
+        // 高速・低速のペアを新しい順に並べる。欠測と 0 は区別する。
+        let months: [(Double, Double)?] = [
+            (7.71, 0.01), (10.58, 0.07), (27.86, 0), (20.2, 0), (12.03, 0), (16.04, 0),
+            (11.51, 0), (19.45, 0), (8.81, 0.01), (6.04, 0.18), nil, nil
+        ]
+        let monthly = months.enumerated().map { index, pair in
+            MonthlyUsageEntry(monthLabel: "2025年\(12 - index)月", highSpeedGB: pair?.0, lowSpeedGB: pair?.1,
+                              note: pair == nil ? "データ利用はありません" : nil, hasData: pair != nil)
+        }
+        let days: [(Double, Double?)] = [
+            (674, nil), (0, 0), (143, 0), (399, 0), (277, 0), (645, 0), (164, 0), (462, 0),
+            (305, 0), (486, 0), (1132, 0), (237, 0), (319, 0), (125, 0), (410, 0), (389, 0),
+            (1130, 0), (610, 0), (292, 1), (0, 36), (0, 22), (0, 0), (0, 0), (282, 6),
+            (371, 0), (77, 0), (78, 0), (228, 0), (195, 0), (455, 0), (663, 0)
+        ]
+        let daily = days.enumerated().map { index, pair in
+            let date = index < 19 ? "2025年12月\(19 - index)日" : "2025年11月\(49 - index)日"
+            return DailyUsageEntry(dateLabel: date, highSpeedMB: pair.0, lowSpeedMB: pair.1, note: nil, hasData: true)
+        }
         return AggregatePayload(
-            fetchedAt: Date(),
-            top: TrafficSummary(serviceInfoList: services),
-            bill: bill,
-            serviceStatus: status,
-            monthlyUsage: monthly,
-            dailyUsage: daily
+            fetchedAt: Date(), top: .init(serviceInfoList: [line]), bill: bill, serviceStatus: .init(serviceInfoList: [status]),
+            monthlyUsage: [.init(lineID: id, titlePrimary: phone,
+                                 titleDetail: "（音声・タイプA） / hdc92847349 （ / 10ギガプラン） / 8981300012345678901", entries: monthly)],
+            dailyUsage: [.init(lineID: id, titlePrimary: phone,
+                               titleDetail: "（音声・タイプA） / hdc92847349（10ギガプラン）8981300012345678901", entries: daily)]
         )
-    }
-
-    // MARK: - Private helpers
-
-    private static func sampleServices() -> [TrafficSummary.ServiceInfo] {
-        [
-            TrafficSummary.ServiceInfo(
-                id: "hdu92847356",
-                serviceCode: "hdc92847349",
-                groupServiceCode: nil,
-                totalCapacity: 10,
-                remainingDataGB: 1.8,
-                planName: "ギガプラン",
-                phoneNo: "070-5283-7491"
-            )
-        ]
-    }
-
-    private static func sampleBill() -> BillSummaryResponse {
-        BillSummaryResponse(
-            billList: [
-                BillSummaryResponse.BillEntry(
-                    billingNumber: "111015580113",
-                    month: "202511",
-                    totalAmount: 1404,
-                    isUnpaid: false
-                ),
-                BillSummaryResponse.BillEntry(
-                    billingNumber: "111005999429",
-                    month: "202510",
-                    totalAmount: 1404,
-                    isUnpaid: false
-                ),
-                BillSummaryResponse.BillEntry(
-                    billingNumber: "110996481070",
-                    month: "202509",
-                    totalAmount: 904,
-                    isUnpaid: false
-                ),
-                BillSummaryResponse.BillEntry(
-                    billingNumber: "110987036127",
-                    month: "202508",
-                    totalAmount: 904,
-                    isUnpaid: false
-                ),
-                BillSummaryResponse.BillEntry(
-                    billingNumber: "110977637436",
-                    month: "202507",
-                    totalAmount: 904,
-                    isUnpaid: false
-                ),
-                BillSummaryResponse.BillEntry(
-                    billingNumber: "110968293003",
-                    month: "202506",
-                    totalAmount: 903,
-                    isUnpaid: false
-                ),
-                BillSummaryResponse.BillEntry(
-                    billingNumber: "110959041819",
-                    month: "202505",
-                    totalAmount: 903,
-                    isUnpaid: false
-                ),
-                BillSummaryResponse.BillEntry(
-                    billingNumber: "110949886453",
-                    month: "202504",
-                    totalAmount: 1349,
-                    isUnpaid: false
-                ),
-                BillSummaryResponse.BillEntry(
-                    billingNumber: "110939799284",
-                    month: "202503",
-                    totalAmount: 4353,
-                    isUnpaid: false
-                )
-            ]
-        )
-    }
-
-    private static func sampleServiceStatus() -> ServiceStatusResponse {
-        ServiceStatusResponse(
-            serviceInfoList: [
-                ServiceStatusResponse.ServiceStatus(
-                    id: "hdu92847356",
-                    simInfoList: [
-                        ServiceStatusResponse.ServiceStatus.SimInfo(
-                            simType: "SIM",
-                            status: "利用中"
-                        )
-                    ],
-                    serviceCodePrefix: "hdc",
-                    planCode: "CN1000",
-                    status: "利用中"
-                )
-            ]
-        )
-    }
-
-    private static func sampleMonthlyUsage() -> [MonthlyUsageService] {
-        let entries = [
-            MonthlyUsageEntry(
-                monthLabel: "2025年12月",
-                highText: "7.71GB",
-                lowText: "0.01GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年11月",
-                highText: "10.58GB",
-                lowText: "0.07GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年10月",
-                highText: "27.86GB",
-                lowText: "0.0GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年09月",
-                highText: "20.2GB",
-                lowText: "0.0GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年08月",
-                highText: "12.03GB",
-                lowText: "0.0GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年07月",
-                highText: "16.04GB",
-                lowText: "0.0GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年06月",
-                highText: "11.51GB",
-                lowText: "0.0GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年05月",
-                highText: "19.45GB",
-                lowText: "0.0GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年04月",
-                highText: "8.81GB",
-                lowText: "0.01GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年03月",
-                highText: "6.04GB",
-                lowText: "0.18GB",
-                note: nil,
-                hasData: true
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年02月",
-                highText: nil,
-                lowText: nil,
-                note: "データ利用はありません",
-                hasData: false
-            ),
-            MonthlyUsageEntry(
-                monthLabel: "2025年01月",
-                highText: nil,
-                lowText: nil,
-                note: "データ利用はありません",
-                hasData: false
-            )
-        ]
-
-        return [
-            MonthlyUsageService(
-                lineID: "hdu92847356",
-                titlePrimary: "070-5283-7491",
-                titleDetail: "（音声・タイプA） / hdc92847349 （ / 10ギガプラン） / 8981300012345678901",
-                entries: entries
-            )
-        ]
-    }
-
-    private static func sampleDailyUsage() -> [DailyUsageService] {
-        let entries = [
-            DailyUsageEntry(dateLabel: "2025年12月19日", highText: "674MB", lowText: nil, note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月18日", highText: "0MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月17日", highText: "143MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月16日", highText: "399MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月15日", highText: "277MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月14日", highText: "645MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月13日", highText: "164MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月12日", highText: "462MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月11日", highText: "305MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月10日", highText: "486MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月09日", highText: "1132MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月08日", highText: "237MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月07日", highText: "319MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月06日", highText: "125MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月05日", highText: "410MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月04日", highText: "389MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月03日", highText: "1130MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月02日", highText: "610MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年12月01日", highText: "292MB", lowText: "1MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月30日", highText: "0MB", lowText: "36MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月29日", highText: "0MB", lowText: "22MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月28日", highText: "0MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月27日", highText: "0MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月26日", highText: "282MB", lowText: "6MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月25日", highText: "371MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月24日", highText: "77MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月23日", highText: "78MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月22日", highText: "228MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月21日", highText: "195MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月20日", highText: "455MB", lowText: "0MB", note: nil, hasData: true),
-            DailyUsageEntry(dateLabel: "2025年11月19日", highText: "663MB", lowText: "0MB", note: nil, hasData: true)
-        ]
-
-        return [
-            DailyUsageService(
-                lineID: "hdu92847356",
-                titlePrimary: "070-5283-7491",
-                titleDetail: "（音声・タイプA） / hdc92847349（10ギガプラン）8981300012345678901",
-                entries: entries
-            )
-        ]
     }
 
     static func billDetail(for entry: BillSummaryResponse.BillEntry) -> BillDetailResponse? {
-        guard let month = entry.month, let totalAmount = entry.totalAmount else {
-            return nil
+        guard entry.month != nil, let total = entry.totalAmount else { return nil }
+        let callFee = switch total {
+        case ..<1000: 0
+        case ..<2000: Int.random(in: 50...200)
+        default: Int.random(in: 100...500)
         }
-
-        let year = String(month.prefix(4))
-        let monthValue = String(month.suffix(2))
-        let monthText = "\(year)年\(monthValue)月分"
-
-        // 基本料金の計算（合計から通話料とユニバーサル料を引いたもの）
         let universalFee = 3
-        let callFee: Int
-        let basicFee: Int
-
-        // 請求額に応じて通話料を調整
-        switch totalAmount {
-        case ..<1000:
-            callFee = 0
-            basicFee = totalAmount - universalFee
-        case 1000..<2000:
-            callFee = Int.random(in: 50...200)
-            basicFee = totalAmount - callFee - universalFee
-        default:
-            callFee = Int.random(in: 100...500)
-            basicFee = totalAmount - callFee - universalFee
+        func section(_ title: String, _ item: String, detail: String? = nil, amount: Int,
+                     quantity: String = "1", price: String? = nil) -> BillDetailResponse.Section {
+            let yen = "¥\(amount)"
+            return .init(title: title, items: [.init(title: item, detail: detail, quantityText: quantity,
+                                                      unitPriceText: price ?? yen, amountText: yen)], subtotalText: yen)
         }
-
-        let basicSection = BillDetailResponse.Section(
-            title: "基本料金",
-            items: [
-                BillDetailResponse.Item(
-                    title: "ギガプラン（音声通話機能付き）",
-                    detail: "10GBプラン",
-                    quantityText: "1",
-                    unitPriceText: "¥\(basicFee)",
-                    amountText: "¥\(basicFee)"
-                )
-            ],
-            subtotalText: "¥\(basicFee)"
-        )
-
-        var sections: [BillDetailResponse.Section] = [basicSection]
-
+        var sections = [section("基本料金", "ギガプラン（音声通話機能付き）", detail: "10GBプラン",
+                                amount: total - callFee - universalFee)]
         if callFee > 0 {
-            let callSection = BillDetailResponse.Section(
-                title: "通話・通信料",
-                items: [
-                    BillDetailResponse.Item(
-                        title: "国内音声通話料",
-                        detail: "携帯電話宛",
-                        quantityText: "\(callFee / 11)秒",
-                        unitPriceText: "¥11/30秒",
-                        amountText: "¥\(callFee)"
-                    )
-                ],
-                subtotalText: "¥\(callFee)"
-            )
-            sections.append(callSection)
+            sections.append(section("通話・通信料", "国内音声通話料", detail: "携帯電話宛", amount: callFee,
+                                    quantity: "\(callFee / 11)秒", price: "¥11/30秒"))
         }
-
-        let otherSection = BillDetailResponse.Section(
-            title: "その他の料金",
-            items: [
-                BillDetailResponse.Item(
-                    title: "ユニバーサルサービス料",
-                    detail: nil,
-                    quantityText: "1",
-                    unitPriceText: "¥\(universalFee)",
-                    amountText: "¥\(universalFee)"
-                )
-            ],
-            subtotalText: "¥\(universalFee)"
-        )
-        sections.append(otherSection)
-
-        // 税込みの金額から税抜きを逆算（簡略化のため総額の約90%とする）
-        let subtotal = Int(Double(totalAmount) / 1.1)
-        let tax = totalAmount - subtotal
-
-        let taxBreakdowns = [
-            BillDetailResponse.TaxBreakdown(
-                label: "10%対象",
-                amountText: "¥\(subtotal)",
-                taxLabel: "消費税等（10%）",
-                taxAmountText: "¥\(tax)"
-            )
-        ]
-
-        return BillDetailResponse(
-            monthText: monthText,
-            totalAmountText: "¥\(totalAmount.formatted())",
-            totalAmount: totalAmount,
-            taxBreakdowns: taxBreakdowns,
-            sections: sections
-        )
+        sections.append(section("その他の料金", "ユニバーサルサービス料", amount: universalFee))
+        let subtotal = Int(Double(total) / 1.1)
+        return BillDetailResponse(monthText: entry.formattedMonth + "分", totalAmountText: "¥\(total.formatted())",
+                                  totalAmount: total, taxBreakdowns: [
+                                      .init(label: "10%対象", amountText: "¥\(subtotal)", taxLabel: "消費税等（10%）",
+                                            taxAmountText: "¥\(total - subtotal)")
+                                  ], sections: sections)
     }
 }

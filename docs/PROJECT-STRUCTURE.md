@@ -21,10 +21,10 @@ IIJWidget/
 ├── ContentView.swift           # AppViewModel 所有、オンボーディング、更新・エラー導線
 ├── GetDataIntent.swift         # 更新済みデータを JSON として返す App Intent
 ├── RefreshDataIntent.swift     # 更新・通知判定の App Intent / App Shortcuts
-├── Model/AppSection.swift      # タブの識別子・表示情報
+├── Model/AppSection.swift      # タブの識別子と表示名
 ├── ViewModel/
 │   ├── AppViewModel.swift      # 認証入力、設定、取得結果、ユーザー操作の調整
-│   ├── AppLoadState.swift      # 読み込み／成功／失敗と保持済み payload の表現
+│   ├── AppLoadState.swift      # 待機・読み込み・失敗の区別
 │   └── RefreshCoordinator.swift # 更新の合流・直列化・セッション無効化
 └── Views/
     ├── Root/MainTabView.swift  # タブ構成、利用量タブ進入時の履歴取得
@@ -51,24 +51,24 @@ Xcode は `IIJWidget/`、`Shared/`、`RemainingDataWidget/` をファイルシ�
 
 ### 状態の所有者
 
-- `ContentView` は `AppViewModel` とタブ選択・オンボーディング提示状態を所有します。
-- `AppViewModel` は画面に必要な取得状態と永続化対象の設定を公開し、API の詳細や HTML のパースを扱いません。
-- `AppLoadState.swift` の `AppViewModel.LoadState` は読み込み中・失敗時にも直前の `AggregatePayload` を保持できる形にしています。画面はエラーが出ただけで既存データを空表示へ戻しません。
+- `ContentView` が `@State` で `AppViewModel` とタブ選択・オンボーディングの提示状態を管理します。
+- `AppViewModel` は `@Observable` を使い、各タブが参照する値の変化を SwiftUI に伝えます。設定やログイン情報の編集には `@Bindable` を使います。
+- `AppLoadState` と取得済みの `payload` は別々に保持します。読み込み中や失敗時には直前のデータを表示し、ログアウト時には両方をリセットします。
 - `RefreshCoordinator` は実行中更新への合流と、目的が異なる更新の順序を管理します。ログアウト時に世代を変更し、進行中・待機中の旧処理を無効化します。
-- 設定変更は `AppViewModel` の更新メソッドから保存します。子 View が保存先を個別に書き換える設計にはしません。
+- 設定画面は `AppViewModel` の各設定に `Binding` で接続します。変更があれば `didSet` で保存し、配色の変更時はウィジェットの再読み込みも要求します。
 
 ### タブとコンポーネント
 
 | 領域 | 入口と主な責務 |
 | --- | --- |
-| Home | `HomeDashboardTab` が構成を担当。`HomeOverviewHeader`、`ServiceInfoCard`、`ServiceUsageRing`、`UsageChartSwitcher` が表示を分担 |
-| Usage | `UsageListTab` が幅に応じた配置と月別／日別選択を担当。`MonthlyUsageSection` / `DailyUsageSection` が単位別の判定を行い、`UsageServiceCard` / `UsageEntryRow` が共通表示を担当 |
+| Home | `HomeDashboardTab` が構成を担当。`ServiceInfoCard`、`ServiceUsageRing`、`UsageChartSwitcher` が表示を分担 |
+| Usage | `UsageListTab` が幅に応じた配置と月別／日別選択を担当。`UsageServiceCard` と `UsageEntryRow` が `UsageEntry` を使って両期間を表示し、警告判定と期間切替はホームのグラフと共有 |
 | Billing | `BillingTabView` が配置とシート提示を担当。`BillingHighlightCard`、`BillingBarChart`、`BillSummaryList`、`BillDetailSheet` が責務を分担 |
-| Settings | `SettingsTab` が既存更新メソッドと各節を接続。`UsageAlertSettingsSection`、`DisplaySettingsSection`、`SettingsLogoutSection` などが局所的な UI 状態を所有 |
-| 通知許可 | `NotificationPermissionModel` が許可取得・照会を担当し、`NotificationPermissionRows` が状態を表示 |
-| デバッグ | `DebugToolsViewModel` がキャッシュ・レスポンス・Cookie を読み込み、JSON の表示用整形を `reload()` 時に実行。各行と詳細画面は表示を担当 |
+| Settings | `SettingsTab` が表示設定と共通の配色選択シートを管理。通知は `UsageAlertSettingsSection`、ログアウトは `SettingsLogoutSection` が担当 |
+| 通知許可 | `UsageAlertSettingsSection` が許可の取得・照会と表示を担当 |
+| デバッグ | `DebugToolsViewModel` が画面表示・再読み込み時にキャッシュ・レスポンス・Cookie を読み取り、表示用に JSON を整形 |
 
-抽出した View には、読み取る値または変更する Binding を渡します。アプリ全体の状態の監視は必要な箇所に限定し、カード・行のためだけにモデル全体を渡さない方針です。
+タブの入口で必要な値を読み取り、カードや行には値または Binding を渡します。
 
 ## API とデータ変換
 
@@ -76,11 +76,11 @@ Xcode は `IIJWidget/`、`Shared/`、`RemainingDataWidget/` をファイルシ�
 | --- | --- |
 | `Shared/MyIIJmioAPIClient.swift` | 認証、セッション利用、GAPI エンドポイントの呼び出し順序 |
 | `Shared/GAPIHTTPClient.swift` | HTTP リクエスト、レスポンス検証、JSON の読み書き、認証トークンを除くデバッグ記録 |
-| `Shared/GAPIResponseModels.swift` | GAPI レスポンスの DTO とデコード |
+| `Shared/GAPIResponseModels.swift` | GAPI レスポンスのデコードと回線の重複排除 |
 | `Shared/MyIIJmioPayloadMapper.swift` | DTO から `AggregatePayload`、回線、利用量、請求明細への変換 |
 | `Shared/IIJModels.swift` | アプリ／ウィジェットで使うドメインモデル |
 | `Shared/ThirtyDayUsageClient.swift` | 利用量タブ専用の30日表取得・会員サイトセッション |
-| `Shared/DataUsageParser.swift` | 30日表 HTML から数値モデルへの変換、日付・通信量の正規化 |
+| `Shared/DataUsageParser.swift` | 月別・日別共通の `UsageService` と `UsageEntry`、30日表 HTML から数値モデルへの変換、日付・通信量の正規化 |
 | `Shared/DailyUsageMerger.swift` | 表の回線照合と GAPI 優先の統合 |
 | `Shared/Helpers/ChartDataBuilder.swift` | 表示用チャート点の集計、順序、日付ラベル |
 
@@ -98,12 +98,14 @@ WidgetRefreshService
     ├── MyIIJmioAPIClient → GAPIHTTPClient
     ├── GAPIResponseModels → MyIIJmioPayloadMapper
     ├── PayloadRefreshPolicy でキャッシュ・補助履歴を調整
-    ├── AggregatePayloadStore へ保存
-    ├── WidgetSnapshot(payload:) → WidgetDataStore へ保存
+    ├── AppGroup.payload へ保存
+    ├── WidgetSnapshot(payload:) → AppGroup.snapshot へ保存
     └── 新たに取得した値で UsageAlertNotifier を実行
 ```
 
 `PayloadRefreshPolicy` は通信・認証・保存から独立した計算です。同日のキャッシュ再利用、回線構成の一致判定、残量／日次だけの更新と既存月次・請求の合成、現存回線の補助履歴保持を担います。
+
+`Shared/RefreshAction.swift` の `refreshAndLog` はウィジェットとショートカットの更新結果を記録します。「データを取得」はデバッグ記録用の整形処理で生成した JSON を、記録用の文字数制限をかける前に受け取ります。変換に失敗した場合は更新ログに失敗を記録します。
 
 アプリ側の通常更新と手動更新は GAPI 全体を取得します。ウィジェット更新は条件により残量／日次だけを取得しますが、同日の履歴がない場合・強制更新・月間通知のため新しい月次値が必要な場合・回線構成が変わった場合は全体取得へ切り替えます。
 
@@ -120,10 +122,11 @@ WidgetRefreshService
 
 | ファイル | 保存対象 |
 | --- | --- |
-| `CredentialStore` / `MyIIJmioTokenStore` | App Group 対応の Keychain に資格情報／GAPI セッション |
-| `AggregatePayloadStore` | `gapi.payload.v2` のアプリ用キャッシュ |
-| `WidgetDataStore` | `gapi.widget.snapshot.v2` のウィジェット用キャッシュ |
-| `AccentColorStore` / `DisplayPreferencesStore` / `UsageAlertStore` | 色・表示・アラート設定 |
+| `AppGroup.credentials` / `AppGroup.session` | 型を指定した `CredentialStore` を通して共有 Keychain に資格情報／GAPI セッション |
+| `AppGroup.swift` の `DefaultsStore` | 設定とキャッシュの JSON 保存・復元。共有キャッシュは App Group に限定し、日付の保存形式をキーごとに維持 |
+| `AppGroup.payload` | `gapi.payload.v2` のアプリ用キャッシュ |
+| `AppGroup.snapshot` | `gapi.widget.snapshot.v2` のウィジェット用キャッシュ |
+| `AccentColorSettings.store` / `DisplayPreferences.store` / `AppGroup.usageAlerts` | 色・表示・アラート設定 |
 | `DebugResponseStore` / `RefreshLogStore` | デバッグ用応答と更新結果の履歴 |
 
 旧形式キャッシュの読み込み・移行は行わず、GAPI を再取得します。デバッグデータには個人の契約・請求・通信量が含まれる可能性があるため、リポジトリへの追加や外部共有の前に内容を確認します。
@@ -136,7 +139,7 @@ WidgetRefreshService
 | --- | --- |
 | `Shared/WidgetSnapshot.swift` | 表示用の保存モデルと値の導出 |
 | `Shared/WidgetSnapshot+Payload.swift` | `AggregatePayload` から表示モデルへの変換 |
-| `Shared/WidgetDataStore.swift` | スナップショットの保存・読み込み・更新中状態 |
+| `Shared/AppGroup.swift` | スナップショットの保存・読み込み |
 | `Shared/WidgetTimelineSchedule.swift` | 次回更新要求時刻と成功表示の終了時刻の計算。WidgetKit 非依存 |
 | `RemainingDataWidget/RemainingDataProvider.swift` | 更新結果／キャッシュから WidgetKit entry と timeline を構成 |
 | `RemainingDataWidget/RemainingDataPresentation.swift` | snapshot と設定から表示用の値を組み立て |

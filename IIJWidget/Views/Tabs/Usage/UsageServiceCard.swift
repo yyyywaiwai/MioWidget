@@ -1,64 +1,31 @@
 import SwiftUI
 
-/// 月別・日別で共通の回線見出しとカード装飾。通信量と判定は呼び出し側が担う。
-struct UsageServiceCard<Content: View>: View {
-    let title: String
-    let detail: String?
-    let gradientColors: [Color]
-    let hidePhoneOnScreenshot: Bool
-    private let content: Content
-
-    init(
-        title: String,
-        detail: String?,
-        gradientColors: [Color],
-        hidePhoneOnScreenshot: Bool,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.title = title
-        self.detail = detail
-        self.gradientColors = gradientColors
-        self.hidePhoneOnScreenshot = hidePhoneOnScreenshot
-        self.content = content()
-    }
+struct UsageServiceCard<Entry: UsageEntry>: View {
+    let service: UsageService<Entry>
+    let period: UsageChartDefault
+    let accentColors: AccentColorSettings
+    let alerts: UsageAlertSettings
+    let preferences: DisplayPreferences
 
     var body: some View {
+        let colors = accentColors[period].chartGradient
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            HStack(spacing: AppSpacing.sm) {
-                Image(systemName: "simcard.fill")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: gradientColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .accessibilityHidden(true)
-                ScreenshotProtectedText(
-                    title,
-                    font: .subheadline,
-                    foregroundStyle: .primary,
-                    isProtected: hidePhoneOnScreenshot
-                )
-                .fontWeight(.bold)
-                .fontDesign(.rounded)
+            ScreenshotProtectedText(text: service.titlePrimary, isProtected: preferences.hidePhoneOnScreenshot)
+                .fontWeight(.bold).fontDesign(.rounded)
+                .serviceIcon("simcard.fill", size: 12, color: LinearGradient(diagonal: colors), heading: true)
+            if let detail = service.titleDetail {
+                Text(detail).font(.caption).foregroundStyle(.secondary)
             }
-
-            if let detail {
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                ForEach(service.entries) { entry in
+                    let alert = period.exceedsThreshold(entry.total, settings: alerts)
+                    UsageEntryRow(entry: entry, showsLowSpeed: preferences.showsLowSpeedUsage,
+                                  warningColor: alert ? accentColors.usageAlertWarning.previewSymbolColor : nil)
+                    if entry.id != service.entries.last?.id { Divider().opacity(0.5) }
+                }
             }
-
-            content
         }
         .padding(AppSpacing.lg)
-        .cardSurface(
-            cornerRadius: AppRadius.md,
-            material: .ultraThinMaterial,
-            stroke: .tinted(gradientColors),
-            elevation: .flat
-        )
+        .cardSurface(cornerRadius: AppRadius.md, material: .ultraThinMaterial, stroke: .tinted(colors), elevation: .flat)
     }
 }

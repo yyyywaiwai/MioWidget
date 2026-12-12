@@ -3,207 +3,111 @@ import XCTest
 @testable import IIJFetcher
 
 final class GAPIHTTPClientTests: XCTestCase {
+    private let token: HTTPStub.Reply = #"{"mioId":"MA0000000","token":"fixture-token"}"#
+
     func testFullRefresh_PreservesGAPISequenceAndForceUpdateScope() async throws {
-        let stub = GAPIRequestStub { request in
-            let name: String
-            switch request.url?.path {
-            case "/token":
-                return .json(#"{"mioId":"MA0000000","token":"fixture-token"}"#)
-            case "/pastDataTraffic":
-                let serviceCode = Self.query(request)["serviceCode"] ?? ""
-                name = serviceCode.hasPrefix("hdc") ? "pastDataTraffic-hdc" : "pastDataTraffic-hdd"
-            default:
-                name = String((request.url?.path ?? "").dropFirst())
-            }
-            return .init(data: try Self.fixture(name))
-        }
-        defer { stub.close() }
-        let client = makeClient(stub)
-
-        let payload = try await client.fetchAll(
-            credentials: Credentials(mioId: "fixture-id", password: "fixture-password"),
-            forceUpdate: true
-        )
-
-        XCTAssertEqual(stub.requests.compactMap { $0.url?.path }, [
-            "/token", "/lineInfo", "/dataTraffic", "/contract", "/usageFee",
-            "/pastDataTraffic", "/pastDataTraffic"
-        ])
+        let names = ["lineInfo", "dataTraffic", "contract", "usageFee", "pastDataTraffic-hdc", "pastDataTraffic-hdd"]
+        let stub = try HTTPStub([token] + names.map { .data(try gapiFixture($0)) })
+        let payload = try await stub.gapi.fetchAll(credentials: fixtureCredentials, forceUpdate: true)
         XCTAssertEqual(payload.top.serviceInfoList.map(\.id), ["hdu00000001", "hdu00000002"])
         XCTAssertNil(payload.thirtyDayUsage, "Normal refresh must not request the legacy history table")
 
-        let login = try XCTUnwrap(stub.requests.first)
-        XCTAssertEqual(login.httpMethod, "POST")
-        XCTAssertEqual(login.value(forHTTPHeaderField: "Authorization"),
-                       "appVersion=\(MyIIJmioAPIClient.officialAppVersion)")
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.body(login)) as? [String: String])
+        let requests = stub.requests
+        XCTAssertEqual(requests.compactMap { $0.url?.path }, [
+            "/token", "/lineInfo", "/dataTraffic", "/contract", "/usageFee", "/pastDataTraffic", "/pastDataTraffic"
+        ])
+        guard requests.count == 7 else { return }
+        let body = try JSONDecoder().decode([String: String].self, from: requests[0].bodyData())
         XCTAssertEqual(body, ["loginId": "fixture-id", "password": "fixture-password"])
-
-        for request in stub.requests {
+        let headers = ["Cache-Control": "no-store", "Accept": "application/json", "Content-Type": "application/json",
+                       "charset": "utf-8", "timeout": "45000"]
+        let version = "appVersion=\(MyIIJmioAPIClient.officialAppVersion)"
+        for request in requests {
+            let path = request.url?.path
+            let auth = path == "/token" ? version : "Bearer fixture-token," + version
+            let traffic = ["/lineInfo", "/dataTraffic", "/pastDataTraffic"].contains(path)
             XCTAssertEqual(request.url?.host, "gapi.iijmio.jp")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "charset"), "utf-8")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "timeout"), "45000")
-            let isTrafficRequest = ["/lineInfo", "/dataTraffic", "/pastDataTraffic"].contains(request.url?.path)
-            XCTAssertEqual(request.value(forHTTPHeaderField: "ForceUpdate"), isTrafficRequest ? "1" : nil)
-            if request.url?.path != "/token" {
-                XCTAssertEqual(request.httpMethod, "GET")
-                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"),
-                               "Bearer fixture-token,appVersion=\(MyIIJmioAPIClient.officialAppVersion)")
-            }
+            XCTAssertEqual(request.httpMethod, path == "/token" ? "POST" : "GET")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), auth)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "ForceUpdate"), traffic ? "1" : nil)
+            for (key, value) in headers { XCTAssertEqual(request.value(forHTTPHeaderField: key), value, key) }
         }
-
-        XCTAssertEqual(Self.query(stub.requests[2]), [
-            "dataDetailFlag": "1", "mainLineServiceCode": "hdu00000001"
-        ])
-        XCTAssertEqual(Self.query(stub.requests[5]), ["serviceCode": "hdc00000001"])
-        XCTAssertEqual(Self.query(stub.requests[6]), [
-            "serviceCode": "hdd00000002", "lineServiceCode": "hdu00000002"
-        ])
+        XCTAssertEqual(requests[2].query, ["dataDetailFlag": "1", "mainLineServiceCode": "hdu00000001"])
+        XCTAssertEqual(requests[5].query, ["serviceCode": "hdc00000001"])
+        XCTAssertEqual(requests[6].query, ["serviceCode": "hdd00000002", "lineServiceCode": "hdu00000002"])
     }
 
     func testTopRefresh_OnlyRequestsTrafficAndOmitsMissingMainLine() async throws {
-        let stub = GAPIRequestStub { request in
-            switch request.url?.path {
-            case "/token": return .json(#"{"mioId":"fixture-id","token":"fixture-token"}"#)
-            case "/lineInfo": return .json(#"{"lineInfo":{}}"#)
-            case "/dataTraffic": return .json(#"{"dataTraffic":{}}"#)
-            default: throw URLError(.unsupportedURL)
-            }
-        }
-        defer { stub.close() }
-
-        let result = try await makeClient(stub).fetchTop(
-            credentials: Credentials(mioId: "fixture-id", password: "fixture-password")
-        )
-
+        let stub = HTTPStub([token, #"{"lineInfo":{}}"#, #"{"dataTraffic":{}}"#])
+        let result = try await stub.gapi.fetchTop(credentials: fixtureCredentials)
         XCTAssertTrue(result.top.serviceInfoList.isEmpty)
         XCTAssertTrue(result.dailyUsage.isEmpty)
         XCTAssertEqual(stub.requests.compactMap { $0.url?.path }, ["/token", "/lineInfo", "/dataTraffic"])
-        XCTAssertEqual(Self.query(stub.requests[2]), ["dataDetailFlag": "1"])
+        XCTAssertEqual(stub.requests.last?.query, ["dataDetailFlag": "1"])
         XCTAssertTrue(stub.requests.allSatisfy { $0.value(forHTTPHeaderField: "ForceUpdate") == nil })
     }
 
-    func testLogin_EmptyCredentialsDoNotIssueRequests() async throws {
-        let stub = GAPIRequestStub { _ in throw URLError(.unsupportedURL) }
-        defer { stub.close() }
-        let client = makeClient(stub)
-
-        for credentials in [Credentials(mioId: "", password: "fixture"),
-                            Credentials(mioId: "fixture", password: "")] {
+    func testLogin_RejectsMissingCredentialsBeforeSendingAndIncompleteSessionsAfterLogin() async throws {
+        let cases: [(Credentials, [HTTPStub.Reply])] = [
+            (.init(mioId: "", password: "fixture"), []), (.init(mioId: "fixture", password: ""), []),
+            (fixtureCredentials, [#"{"mioId":"fixture-id","token":""}"#]),
+            (fixtureCredentials, [#"{"mioId":"","token":"fixture-token"}"#])
+        ]
+        for (input, replies) in cases {
+            let stub = HTTPStub(replies)
             do {
-                _ = try await client.fetchTop(credentials: credentials)
-                XCTFail("Expected invalid credentials")
-            } catch MyIIJmioAPIError.invalidCredentials {
-                // Expected before any network request.
-            }
-        }
-        XCTAssertTrue(stub.requests.isEmpty)
-    }
-
-    func testLogin_EmptyTokenOrAccountRejectsSession() async throws {
-        for json in [#"{"mioId":"fixture-id","token":""}"#,
-                     #"{"mioId":"","token":"fixture-token"}"#] {
-            let stub = GAPIRequestStub { _ in .json(json) }
-            defer { stub.close() }
-            do {
-                _ = try await makeClient(stub).fetchTop(
-                    credentials: Credentials(mioId: "fixture-id", password: "fixture-password")
-                )
-                XCTFail("Expected invalid login response")
-            } catch MyIIJmioAPIError.invalidResponse {
+                _ = try await stub.gapi.fetchTop(credentials: input)
+                XCTFail("Expected invalid login")
+            } catch MyIIJmioAPIError.invalidCredentials where replies.isEmpty {
+                XCTAssertTrue(stub.requests.isEmpty)
+            } catch MyIIJmioAPIError.invalidResponse where !replies.isEmpty {
                 XCTAssertEqual(stub.requests.count, 1)
             }
         }
     }
 
-    func testHTTPStatus_MapsAuthenticationVersionAndServerErrors() async throws {
-        for status in [401, 403, 505, 429, 500] {
-            let stub = GAPIRequestStub { _ in .init(statusCode: status, data: Data()) }
-            defer { stub.close() }
-            let client = GAPIHTTPClient(debugResponsesEnabled: false, session: stub.session)
+    func testHTTPFailure_MapsStatusAndPropagatesTransportAndDecodingErrorsWithoutRetry() async throws {
+        let replies: [HTTPStub.Reply] = [.http(401), .http(403), .http(505), .http(429), .http(500), "bad JSON", .timeout]
+        for reply in replies {
+            let stub = HTTPStub([reply])
             do {
-                let _: GAPILineInfoResponse = try await client.get(path: "/lineInfo", authorization: "fixture")
-                XCTFail("Expected HTTP error for \(status)")
+                let _: GAPILineInfoResponse = try await stub.http.get(path: "/lineInfo", authorization: "fixture")
+                XCTFail("Expected HTTP failure")
             } catch {
-                switch (status, error) {
-                case (401, MyIIJmioAPIError.invalidSession), (403, MyIIJmioAPIError.invalidSession),
-                     (505, MyIIJmioAPIError.forcedUpdate):
-                    break
-                case (_, MyIIJmioAPIError.httpError(let code)):
+                switch (reply, error) {
+                case (.http(401), MyIIJmioAPIError.invalidSession), (.http(403), MyIIJmioAPIError.invalidSession),
+                     (.http(505), MyIIJmioAPIError.forcedUpdate), (.data, is DecodingError): break
+                case (.http(let status), MyIIJmioAPIError.httpError(let code)) where [429, 500].contains(status):
                     XCTAssertEqual(code, status)
-                default:
-                    XCTFail("Unexpected error for \(status): \(error)")
+                case (.timeout, let error as URLError): XCTAssertEqual(error.code, .timedOut)
+                default: XCTFail("Unexpected error for \(reply): \(error)")
                 }
             }
-        }
-    }
-
-    func testHTTPResponse_MalformedJSONPropagatesDecodingError() async throws {
-        let stub = GAPIRequestStub { _ in .json("not JSON") }
-        defer { stub.close() }
-        let client = GAPIHTTPClient(debugResponsesEnabled: false, session: stub.session)
-        do {
-            let _: GAPILineInfoResponse = try await client.get(path: "/lineInfo", authorization: "fixture")
-            XCTFail("Expected decoding error")
-        } catch is DecodingError {
-            XCTAssertEqual(stub.requests.count, 1)
-        }
-    }
-
-    func testTransportFailure_PropagatesWithoutRetry() async throws {
-        let stub = GAPIRequestStub { _ in throw URLError(.timedOut) }
-        defer { stub.close() }
-        let client = GAPIHTTPClient(debugResponsesEnabled: false, session: stub.session)
-        do {
-            let _: GAPILineInfoResponse = try await client.get(path: "/lineInfo", authorization: "fixture")
-            XCTFail("Expected transport failure")
-        } catch let error as URLError {
-            XCTAssertEqual(error.code, .timedOut)
             XCTAssertEqual(stub.requests.count, 1)
         }
     }
 
     func testHTTPQuery_FiltersNilAndEmptyValuesAndPreservesEscaping() async throws {
-        let stub = GAPIRequestStub { _ in .json(#"{"lineInfo":{}}"#) }
-        defer { stub.close() }
-        let client = GAPIHTTPClient(debugResponsesEnabled: false, session: stub.session)
-        let _: GAPILineInfoResponse = try await client.get(
-            path: "/lineInfo", authorization: "fixture", query: [
-                URLQueryItem(name: "nil", value: nil), URLQueryItem(name: "empty", value: ""),
-                URLQueryItem(name: "code", value: "a&b =日本語")
-            ]
-        )
-        XCTAssertEqual(Self.query(try XCTUnwrap(stub.requests.first)), ["code": "a&b =日本語"])
+        let stub = HTTPStub([#"{"lineInfo":{}}"#])
+        let _: GAPILineInfoResponse = try await stub.http.get(path: "/lineInfo", authorization: "fixture", query: [
+            .init(name: "nil", value: nil), .init(name: "empty", value: ""), .init(name: "code", value: "a&b =日本語")
+        ])
+        XCTAssertEqual(stub.requests.first?.query, ["code": "a&b =日本語"])
+    }
+}
+
+extension URLRequest {
+    fileprivate var query: [String: String] {
+        guard let url, let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return [:] }
+        return items.reduce(into: [:]) { $0[$1.name] = $1.value ?? "" }
     }
 
-    private func makeClient(_ stub: GAPIRequestStub) -> MyIIJmioAPIClient {
-        MyIIJmioAPIClient(debugResponsesEnabled: false, persistSession: false, session: stub.session)
-    }
-
-    private static func query(_ request: URLRequest) -> [String: String] {
-        guard let url = request.url,
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return [:] }
-        return Dictionary(items.compactMap { item in item.value.map { (item.name, $0) } },
-                          uniquingKeysWith: { _, last in last })
-    }
-
-    private static func fixture(_ name: String) throws -> Data {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        return try Data(contentsOf: root.appendingPathComponent("Tests/Fixtures/GAPI/\(name).json"))
-    }
-
-    private static func body(_ request: URLRequest) throws -> Data {
-        if let data = request.httpBody { return data }
-        let stream = try XCTUnwrap(request.httpBodyStream)
+    func bodyData() throws -> Data {
+        if let httpBody { return httpBody }
+        let stream = try XCTUnwrap(httpBodyStream)
         stream.open()
         defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 1024)
+        var data = Data(), buffer = [UInt8](repeating: 0, count: 1024)
         while stream.hasBytesAvailable {
             let count = stream.read(&buffer, maxLength: buffer.count)
             guard count > 0 else { break }
@@ -213,94 +117,67 @@ final class GAPIHTTPClientTests: XCTestCase {
     }
 }
 
-/// Every session has its own handler and request list, so tests remain isolated if parallelized.
-private final class GAPIRequestStub {
-    struct Response {
-        var statusCode = 200
-        var data: Data
-
-        static func json(_ value: String) -> Response {
-            Response(data: Data(value.utf8))
-        }
+/// セッションごとに応答列とリクエスト履歴を分離し、想定外の通信は即座に失敗させる。
+final class HTTPStub {
+    enum Reply: ExpressibleByStringLiteral {
+        case data(Data), http(Int), timeout
+        init(stringLiteral value: String) { self = .data(Data(value.utf8)) }
     }
 
-    private let identifier = UUID().uuidString
-    private let lock = NSLock()
-    private var capturedRequests: [URLRequest] = []
-    private let handler: (URLRequest) throws -> Response
-    let session: URLSession
-
-    var requests: [URLRequest] {
-        lock.lock()
-        defer { lock.unlock() }
-        return capturedRequests
-    }
-
-    init(handler: @escaping (URLRequest) throws -> Response) {
-        self.handler = handler
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [GAPIStubURLProtocol.self]
-        configuration.httpAdditionalHeaders = [GAPIStubURLProtocol.identifierHeader: identifier]
-        session = URLSession(configuration: configuration)
-        GAPIStubURLProtocol.register(self, identifier: identifier)
-    }
-
-    func respond(to request: URLRequest) throws -> Response {
-        lock.lock()
-        capturedRequests.append(request)
-        lock.unlock()
-        return try handler(request)
-    }
-
-    func close() {
-        session.invalidateAndCancel()
-        GAPIStubURLProtocol.remove(identifier: identifier)
-    }
-}
-
-private final class GAPIStubURLProtocol: URLProtocol {
-    static let identifierHeader = "X-IIJWidget-Test-ID"
+    private static let header = "X-IIJWidget-Test-ID"
     private static let lock = NSLock()
-    private static var stubs: [String: GAPIRequestStub] = [:]
+    private static var scripts: [String: (replies: ArraySlice<Reply>, requests: [URLRequest])] = [:]
+    private let id = UUID().uuidString
+    let session: URLSession
+    var requests: [URLRequest] { Self.lock.withLock { Self.scripts[id]?.requests ?? [] } }
+    var urls: [String] { requests.compactMap { $0.url?.absoluteString } }
+    var gapi: MyIIJmioAPIClient { .init(debugResponsesEnabled: false, persistSession: false, session: session) }
+    var http: GAPIHTTPClient { .init(debugResponsesEnabled: false, session: session) }
+    var history: ThirtyDayUsageClient { .init(debugResponsesEnabled: false, session: session) }
 
-    static func register(_ stub: GAPIRequestStub, identifier: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        stubs[identifier] = stub
+    init(_ replies: [Reply]) {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Transport.self]
+        config.httpAdditionalHeaders = [Self.header: id]
+        session = URLSession(configuration: config)
+        Self.lock.withLock { Self.scripts[id] = (replies[...], []) }
     }
 
-    static func remove(identifier: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        stubs.removeValue(forKey: identifier)
+    deinit {
+        session.invalidateAndCancel()
+        Self.lock.withLock { Self.scripts[id] = nil }
     }
 
-    private static func stub(for request: URLRequest) -> GAPIRequestStub? {
-        lock.lock()
-        defer { lock.unlock() }
-        return request.value(forHTTPHeaderField: identifierHeader).flatMap { stubs[$0] }
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        do {
-            guard let stub = Self.stub(for: request), let url = request.url else {
-                throw URLError(.unsupportedURL)
-            }
-            let result = try stub.respond(to: request)
-            guard let response = HTTPURLResponse(url: url, statusCode: result.statusCode,
-                                                 httpVersion: "HTTP/1.1", headerFields: nil) else {
-                throw URLError(.badServerResponse)
-            }
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: result.data)
-            client?.urlProtocolDidFinishLoading(self)
-        } catch {
-            client?.urlProtocol(self, didFailWithError: error)
+    private static func next(_ request: URLRequest) throws -> Reply {
+        try lock.withLock {
+            guard let id = request.value(forHTTPHeaderField: header) else { throw URLError(.unsupportedURL) }
+            scripts[id]?.requests.append(request)
+            guard let reply = scripts[id]?.replies.popFirst() else { throw URLError(.badServerResponse) }
+            return reply
         }
     }
 
-    override func stopLoading() {}
+    private final class Transport: URLProtocol {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            do {
+                let (status, data) = switch try HTTPStub.next(request) {
+                case .data(let data): (200, data)
+                case .http(let status): (status, Data())
+                case .timeout: throw URLError(.timedOut)
+                }
+                guard let url = request.url,
+                      let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)
+                else { throw URLError(.badServerResponse) }
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: data)
+                client?.urlProtocolDidFinishLoading(self)
+            } catch {
+                client?.urlProtocol(self, didFailWithError: error)
+            }
+        }
+    }
 }

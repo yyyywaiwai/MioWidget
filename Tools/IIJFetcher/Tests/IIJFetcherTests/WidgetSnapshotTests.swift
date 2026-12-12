@@ -1,217 +1,105 @@
-import Foundation
 import XCTest
 @testable import IIJFetcher
 
 final class WidgetSnapshotTests: XCTestCase {
     private let fetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
-
-    func testSnapshotCodable_PreservesAllFields() throws {
-        let snapshot = makeSnapshot(isRefreshing: true, successUntil: fetchedAt.addingTimeInterval(5))
-
-        let restored = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(snapshot))
-
-        XCTAssertEqual(restored, snapshot)
+    private let service = WidgetServiceSnapshot(serviceName: "保存済みプラン", phoneNumber: "070-0000-0000",
+                                                totalCapacityGB: 20, remainingGB: 12)
+    private var cached: WidgetSnapshot { .init(fetchedAt: fetchedAt, primaryService: service) }
+    private var deadline: Date { fetchedAt.addingTimeInterval(5) }
+    private var active: WidgetSnapshot {
+        .init(fetchedAt: fetchedAt, primaryService: service, isRefreshing: true, successUntil: deadline)
     }
 
-    func testSnapshotCodable_LegacyStateDefaultsToIdle() throws {
-        var object = try encodedObject(makeSnapshot(isRefreshing: true, successUntil: fetchedAt))
-        object.removeValue(forKey: "isRefreshing")
-        object.removeValue(forKey: "successUntil")
+    func testSnapshotCodable_PreservesFieldsAndAcceptsLegacyOrNullState() throws {
+        let data = try JSONEncoder().encode(active)
+        XCTAssertEqual(try JSONDecoder().decode(WidgetSnapshot.self, from: data), active)
 
-        let snapshot = try decodeSnapshot(object)
+        func decode(_ object: [String: Any]) throws -> WidgetSnapshot {
+            try JSONDecoder().decode(WidgetSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["fetchedAt", "primaryService", "isRefreshing", "successUntil"])
+        XCTAssertThrowsError(try decode(object.filter { $0.key != "fetchedAt" }))
 
-        XCTAssertEqual(snapshot.fetchedAt, fetchedAt)
-        XCTAssertEqual(snapshot.primaryService, makeService())
-        XCTAssertFalse(snapshot.isRefreshing)
-        XCTAssertNil(snapshot.successUntil)
-    }
-
-    func testSnapshotCodable_NullOptionalFieldsRemainCompatible() throws {
-        var object = try encodedObject(makeSnapshot())
-        object["primaryService"] = NSNull()
-        object["isRefreshing"] = NSNull()
-        object["successUntil"] = NSNull()
-
-        let snapshot = try decodeSnapshot(object)
-
-        XCTAssertEqual(snapshot.fetchedAt, fetchedAt)
-        XCTAssertNil(snapshot.primaryService)
-        XCTAssertFalse(snapshot.isRefreshing)
-        XCTAssertNil(snapshot.successUntil)
-    }
-
-    func testSnapshotCodable_MissingFetchDateIsRejected() throws {
-        var object = try encodedObject(makeSnapshot())
-        object.removeValue(forKey: "fetchedAt")
-
-        XCTAssertThrowsError(try decodeSnapshot(object))
+        object["isRefreshing"] = nil
+        object["successUntil"] = nil
+        XCTAssertEqual(try decode(object), cached)
+        for key in ["primaryService", "isRefreshing", "successUntil"] { object[key] = NSNull() }
+        XCTAssertEqual(try decode(object), WidgetSnapshot(fetchedAt: fetchedAt, primaryService: nil))
     }
 
     func testServiceRatios_ClampToZeroThroughOne() {
-        let cases: [(total: Double, remaining: Double, used: Double, usedRatio: Double, remainingRatio: Double)] = [
-            (20, 12, 8, 0.4, 0.6),
-            (20, 20, 0, 0, 1),
-            (20, 25, 0, 0, 1),
-            (20, 0, 20, 1, 0),
-            (20, -5, 25, 1, 0),
-            (0, 5, 0, 0, 0),
-            (-10, 5, 0, 0, 0)
+        let cases: [(Double, Double, Double, Double, Double)] = [
+            (20, 12, 8, 0.4, 0.6), (20, 20, 0, 0, 1), (20, 25, 0, 0, 1),
+            (20, 0, 20, 1, 0), (20, -5, 25, 1, 0), (0, 5, 0, 0, 0), (-10, 5, 0, 0, 0)
         ]
-
-        for item in cases {
-            let service = makeService(total: item.total, remaining: item.remaining)
-            let context = "total=\(item.total), remaining=\(item.remaining)"
-            XCTAssertEqual(service.usedGB, item.used, accuracy: 0.000_001, context)
-            XCTAssertEqual(service.usedRatio, item.usedRatio, accuracy: 0.000_001, context)
-            XCTAssertEqual(service.remainingRatio, item.remainingRatio, accuracy: 0.000_001, context)
+        for (total, remaining, used, usedRatio, remainingRatio) in cases {
+            let value = WidgetServiceSnapshot(serviceName: "プラン", phoneNumber: "-", totalCapacityGB: total, remainingGB: remaining)
+            let context = "total=\(total), remaining=\(remaining)"
+            XCTAssertEqual(value.usedGB, used, accuracy: 0.000_001, context)
+            XCTAssertEqual(value.usedRatio, usedRatio, accuracy: 0.000_001, context)
+            XCTAssertEqual(value.remainingRatio, remainingRatio, accuracy: 0.000_001, context)
         }
     }
 
-    func testUpdatingRefreshingState_PreservesSnapshotDataAndSuccessDeadline() {
-        let deadline = fetchedAt.addingTimeInterval(5)
-        let snapshot = makeSnapshot(successUntil: deadline)
-
-        let refreshing = snapshot.updatingRefreshingState(true)
-
-        XCTAssertEqual(refreshing.fetchedAt, snapshot.fetchedAt)
-        XCTAssertEqual(refreshing.primaryService, snapshot.primaryService)
-        XCTAssertEqual(refreshing.successUntil, deadline)
-        XCTAssertTrue(refreshing.isRefreshing)
-        XCTAssertFalse(snapshot.isRefreshing)
-        XCTAssertEqual(refreshing.updatingRefreshingState(false), snapshot)
-    }
-
-    func testUpdatingSuccessUntil_PreservesSnapshotDataAndRefreshingState() {
-        let snapshot = makeSnapshot(isRefreshing: true)
-        let deadline = fetchedAt.addingTimeInterval(5)
-
-        let successful = snapshot.updatingSuccessUntil(deadline)
-
-        XCTAssertEqual(successful.fetchedAt, snapshot.fetchedAt)
-        XCTAssertEqual(successful.primaryService, snapshot.primaryService)
-        XCTAssertTrue(successful.isRefreshing)
-        XCTAssertEqual(successful.successUntil, deadline)
-        XCTAssertNil(snapshot.successUntil)
-        XCTAssertEqual(successful.updatingSuccessUntil(nil), snapshot)
+    func testSnapshotUpdates_ChangeOnlyRequestedFieldAndPreserveOriginal() {
+        let refreshing = WidgetSnapshot(fetchedAt: fetchedAt, primaryService: service, isRefreshing: true)
+        let successful = WidgetSnapshot(fetchedAt: fetchedAt, primaryService: service, successUntil: deadline)
+        XCTAssertEqual(successful.updatingRefreshingState(true), active)
+        XCTAssertEqual(refreshing.updatingSuccessUntil(deadline), active)
+        XCTAssertFalse(successful.isRefreshing)
+        XCTAssertNil(refreshing.successUntil)
+        XCTAssertEqual(active.updatingRefreshingState(false), successful)
+        XCTAssertEqual(active.updatingSuccessUntil(nil), refreshing)
     }
 
     func testShowsSuccess_ExpiresExactlyAtDeadline() {
-        let deadline = fetchedAt.addingTimeInterval(5)
-        let snapshot = makeSnapshot(successUntil: deadline)
-
-        XCTAssertTrue(snapshot.showsSuccess(at: deadline.addingTimeInterval(-0.001)))
-        XCTAssertFalse(snapshot.showsSuccess(at: deadline))
-        XCTAssertFalse(snapshot.showsSuccess(at: deadline.addingTimeInterval(0.001)))
-        XCTAssertFalse(makeSnapshot().showsSuccess(at: fetchedAt))
+        let successful = cached.updatingSuccessUntil(deadline)
+        XCTAssertTrue(successful.showsSuccess(at: deadline.addingTimeInterval(-0.001)))
+        XCTAssertFalse(successful.showsSuccess(at: deadline))
+        XCTAssertFalse(successful.showsSuccess(at: deadline.addingTimeInterval(0.001)))
+        XCTAssertFalse(cached.showsSuccess(at: fetchedAt))
     }
 
-    func testPayloadSnapshot_UsesCurrentServiceValuesAndPreservesTransientState() throws {
-        let deadline = fetchedAt.addingTimeInterval(5)
-        let fallback = makeSnapshot(isRefreshing: true, successUntil: deadline)
-        let payload = makePayload(total: 30, remaining: 18)
-
-        let snapshot = try XCTUnwrap(WidgetSnapshot(payload: payload, fallback: fallback))
-        let service = try XCTUnwrap(snapshot.primaryService)
-
-        XCTAssertEqual(snapshot.fetchedAt, payload.fetchedAt)
-        XCTAssertEqual(service.serviceName, "現在のプラン")
-        XCTAssertEqual(service.phoneNumber, "070-0000-0001")
-        XCTAssertEqual(service.totalCapacityGB, 30)
-        XCTAssertEqual(service.remainingGB, 18)
-        XCTAssertTrue(snapshot.isRefreshing)
-        XCTAssertEqual(snapshot.successUntil, deadline)
-    }
-
-    func testPayloadSnapshot_MissingValuesUseFallbackCapacityAndRemainingData() throws {
-        let fallback = makeSnapshot()
-        let snapshot = try XCTUnwrap(WidgetSnapshot(payload: makePayload(total: nil, remaining: nil), fallback: fallback))
-
-        XCTAssertEqual(snapshot.primaryService?.totalCapacityGB, fallback.primaryService?.totalCapacityGB)
-        XCTAssertEqual(snapshot.primaryService?.remainingGB, fallback.primaryService?.remainingGB)
-    }
-
-    func testPayloadSnapshot_NonpositiveCapacityUsesPositiveFallback() throws {
-        for total in [0.0, -10.0] {
-            let snapshot = try XCTUnwrap(WidgetSnapshot(payload: makePayload(total: total, remaining: 0), fallback: makeSnapshot()))
-
-            XCTAssertEqual(snapshot.primaryService?.totalCapacityGB, 20)
-            XCTAssertEqual(snapshot.primaryService?.remainingGB, 0)
+    func testPayloadSnapshot_UsesCurrentValuesThenFallbackAndPreservesTransientState() {
+        let cases: [(Double?, Double?, WidgetSnapshot?, Double, Double)] = [
+            (30, 18, active, 30, 18), (30, nil, cached, 30, 12), (nil, nil, cached, 20, 12),
+            (0, 0, cached, 20, 0), (-10, 0, cached, 20, 0), (nil, 8, nil, 8, 8),
+            (nil, 0, nil, 0.01, 0), (nil, -2, nil, 0.01, -2), (nil, nil, nil, 0.01, 0)
+        ]
+        let date = fetchedAt.addingTimeInterval(60)
+        for (total, remaining, fallback, capacity, balance) in cases {
+            let top = traffic(["line"], total: total, remaining: remaining)
+            let payload = fixturePayload(at: date, top: top)
+            let expected = WidgetServiceSnapshot(serviceName: "現在のプラン", phoneNumber: "070-0000-0001",
+                                                 totalCapacityGB: capacity, remainingGB: balance)
+            let snapshot = WidgetSnapshot(fetchedAt: date, primaryService: expected,
+                                          isRefreshing: fallback?.isRefreshing ?? false, successUntil: fallback?.successUntil)
+            XCTAssertEqual(WidgetSnapshot(payload: payload, fallback: fallback), snapshot, "\(top)")
         }
-    }
-
-    func testPayloadSnapshot_MissingCapacityUsesRemainingDataOrMinimum() throws {
-        for remaining in [8.0, 0.0, -2.0] {
-            let snapshot = try XCTUnwrap(WidgetSnapshot(payload: makePayload(total: nil, remaining: remaining)))
-
-            XCTAssertEqual(snapshot.primaryService?.totalCapacityGB, max(remaining, 0.01))
-            XCTAssertEqual(snapshot.primaryService?.remainingGB, remaining)
-            XCTAssertFalse(snapshot.isRefreshing)
-            XCTAssertNil(snapshot.successUntil)
-        }
-    }
-
-    func testPayloadSnapshot_AllMissingValuesProduceMinimumCapacity() throws {
-        let snapshot = try XCTUnwrap(WidgetSnapshot(payload: makePayload(total: nil, remaining: nil)))
-
-        XCTAssertEqual(snapshot.primaryService?.totalCapacityGB, 0.01)
-        XCTAssertEqual(snapshot.primaryService?.remainingGB, 0)
     }
 
     func testPayloadSnapshot_EmptyServicesReturnNilEvenWithFallback() {
-        let payload = makePayload(services: [])
-
+        let payload = fixturePayload(at: fetchedAt, top: traffic([]))
         XCTAssertNil(WidgetSnapshot(payload: payload))
-        XCTAssertNil(WidgetSnapshot(payload: payload, fallback: makeSnapshot()))
+        XCTAssertNil(WidgetSnapshot(payload: payload, fallback: cached))
     }
 
-    private func makeService(total: Double = 20, remaining: Double = 12) -> WidgetServiceSnapshot {
-        WidgetServiceSnapshot(
-            serviceName: "保存済みプラン",
-            phoneNumber: "070-0000-0000",
-            totalCapacityGB: total,
-            remainingGB: remaining
-        )
-    }
-
-    private func makeSnapshot(isRefreshing: Bool = false, successUntil: Date? = nil) -> WidgetSnapshot {
-        WidgetSnapshot(
-            fetchedAt: fetchedAt,
-            primaryService: makeService(),
-            isRefreshing: isRefreshing,
-            successUntil: successUntil
-        )
-    }
-
-    private func makePayload(total: Double?, remaining: Double?) -> AggregatePayload {
-        makePayload(services: [TrafficSummary.ServiceInfo(
-            id: "line-1",
-            serviceCode: "service-1",
-            groupServiceCode: nil,
-            totalCapacity: total,
-            remainingDataGB: remaining,
-            planName: "現在のプラン",
-            phoneNo: "070-0000-0001"
-        )])
-    }
-
-    private func makePayload(services: [TrafficSummary.ServiceInfo]) -> AggregatePayload {
-        AggregatePayload(
-            fetchedAt: fetchedAt.addingTimeInterval(60),
-            top: TrafficSummary(serviceInfoList: services),
-            bill: BillSummaryResponse(billList: []),
-            serviceStatus: ServiceStatusResponse(serviceInfoList: []),
-            monthlyUsage: [],
-            dailyUsage: []
-        )
-    }
-
-    private func encodedObject(_ snapshot: WidgetSnapshot) throws -> [String: Any] {
-        let data = try JSONEncoder().encode(snapshot)
-        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
-
-    private func decodeSnapshot(_ object: [String: Any]) throws -> WidgetSnapshot {
-        let data = try JSONSerialization.data(withJSONObject: object)
-        return try JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    func testSchedule_RefreshesInThirtyMinutesAndAddsEntryOnlyForActiveSuccess() {
+        let now = fetchedAt.addingTimeInterval(1)
+        let refreshing = cached.updatingRefreshingState(true)
+        let cases: [(WidgetSnapshot?, Bool)] = [
+            (nil, false), (refreshing, false), (refreshing.updatingSuccessUntil(now.addingTimeInterval(-5)), false),
+            (refreshing.updatingSuccessUntil(now), false), (active, true)
+        ]
+        XCTAssertEqual(WidgetTimelineSchedule.refreshInterval, 30 * 60)
+        for (snapshot, needsClear) in cases {
+            let schedule = WidgetTimelineSchedule(snapshot: snapshot, now: now)
+            let first = snapshot?.fetchedAt ?? now
+            XCTAssertEqual(schedule.entries.map(\.date), needsClear ? [first, deadline] : [first])
+            XCTAssertEqual(schedule.entries.map(\.snapshot), needsClear ? [snapshot, refreshing] : [snapshot])
+            XCTAssertEqual(schedule.refreshDate, now.addingTimeInterval(30 * 60))
+        }
     }
 }

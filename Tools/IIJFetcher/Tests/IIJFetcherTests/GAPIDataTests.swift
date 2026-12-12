@@ -3,29 +3,26 @@ import XCTest
 @testable import IIJFetcher
 
 final class GAPIDataTests: XCTestCase {
-    func testGAPIAndThirtyDayData() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let fixtures = root.appendingPathComponent("Tests/Fixtures/GAPI")
-        let decoder = JSONDecoder()
-        func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
-            try decoder.decode(type, from: Data(contentsOf: fixtures.appendingPathComponent(name + ".json")))
+    private let calendar = UsageDateLabel.calendar
+
+    private func gapiPayload() throws -> AggregatePayload {
+        func decode<T: Decodable>(_ name: String) throws -> T {
+            try JSONDecoder().decode(T.self, from: gapiFixture(name))
         }
-        let info = try decode(GAPILineInfoResponse.self, "lineInfo")
-        let contract = try decode(GAPIContractResponse.self, "contract")
-        let fee = try decode(GAPIUsageFeeResponse.self, "usageFee")
-        let traffic = try decode(GAPIDataTrafficResponse.self, "dataTraffic")
+        let traffic: GAPIDataTrafficResponse = try decode("dataTraffic")
+        let lines = traffic.dataTraffic.resolvedLines
         let past = try ["hdc", "hdd"].map { suffix -> GAPIPastTrafficResult in
-            let response = try decode(GAPIPastDataTrafficResponse.self, "pastDataTraffic-" + suffix)
-            let line = try XCTUnwrap(traffic.dataTraffic.resolvedLines.first { $0.serviceCode == response.serviceCode })
+            let response: GAPIPastDataTrafficResponse = try decode("pastDataTraffic-" + suffix)
+            let line = try XCTUnwrap(lines.first { $0.serviceCode == response.serviceCode })
             return GAPIPastTrafficResult(line: line, response: response)
         }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 9 * 3600)!
-        let now = calendar.date(from: DateComponents(year: 2026, month: 8, day: 6))!
-        let payload = MyIIJmioPayloadMapper.aggregatePayload(lineInfo: info, dataTraffic: traffic,
-            contract: contract, usageFee: fee, pastTraffic: past, now: now, calendar: calendar)
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 8, day: 6)))
+        return try MyIIJmioPayloadMapper.aggregatePayload(lineInfo: decode("lineInfo"), dataTraffic: traffic,
+            contract: decode("contract"), usageFee: decode("usageFee"), pastTraffic: past, now: now, calendar: calendar)
+    }
+
+    func testAggregate_PreservesLineDataAndShortcutFormat() throws {
+        let payload = try gapiPayload()
         XCTAssertEqual(payload.top.serviceInfoList.map(\.id), ["hdu00000001", "hdu00000002"])
         XCTAssertEqual(payload.top.serviceInfoList.first?.remainingDataGB, 7.5)
         XCTAssertEqual(payload.monthlyUsage.first?.lineID, "hdu00000001")
@@ -33,103 +30,103 @@ final class GAPIDataTests: XCTestCase {
         XCTAssertEqual(payload.serviceStatus.serviceInfoList.map(\.id), ["hdu00000001", "hdu00000002"])
         XCTAssertEqual(payload.serviceStatus.serviceInfoList.first?.simInfoList?.first?.status, "利用中")
         XCTAssertEqual(payload.dailyUsage.first?.entries.first { $0.dateLabel == "2026年08月01日" }?.lowSpeedMB, 5)
-        let encoded = try JSONEncoder().encode(payload)
-        let restored = try decoder.decode(AggregatePayload.self, from: encoded)
-        XCTAssertEqual(restored.dailyUsage, payload.dailyUsage)
         // ショートカットの出力は辞書へ変換でき、日付はISO 8601、数値は数値のまま返す。
         let shortcutJSON = try XCTUnwrap(DebugPrettyFormatter.prettyJSONString(payload))
         let shortcutData = Data(shortcutJSON.utf8)
-        let shortcutObject = try XCTUnwrap(JSONSerialization.jsonObject(with: shortcutData) as? [String: Any])
-        XCTAssertNotNil(ISO8601DateFormatter().date(from: try XCTUnwrap(shortcutObject["fetchedAt"] as? String)))
-        let shortcutTop = try XCTUnwrap(shortcutObject["top"] as? [String: Any])
-        let shortcutLines = try XCTUnwrap(shortcutTop["serviceInfoList"] as? [[String: Any]])
-        XCTAssertEqual(shortcutLines.first?["remainingDataGB"] as? Double, 7.5)
-        let shortcutDecoder = JSONDecoder()
-        shortcutDecoder.dateDecodingStrategy = .iso8601
-        let shortcutPayload = try shortcutDecoder.decode(AggregatePayload.self, from: shortcutData)
-        XCTAssertEqual(shortcutPayload.dailyUsage, payload.dailyUsage)
-        XCTAssertEqual(shortcutPayload.monthlyUsage, payload.monthlyUsage)
-        for secret in ["password", "accessToken", "refreshToken", "credentials"] {
-            XCTAssertFalse(shortcutJSON.contains("\"\(secret)\":"))
-        }
-        let text = String(decoding: encoded, as: UTF8.self)
-        for removed in ["couponData", "sequenceNo", "hdoCode", "highSpeedText", "billNoList", "jmbNumberChangePossible"] {
-            XCTAssertFalse(text.contains(removed))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: shortcutData) as? [String: Any])
+        let top = try XCTUnwrap(object["top"] as? [String: Any])
+        let lines = try XCTUnwrap(top["serviceInfoList"] as? [[String: Any]])
+        XCTAssertEqual(lines.first?["remainingDataGB"] as? Double, 7.5)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let restored = try decoder.decode(AggregatePayload.self, from: shortcutData)
+        XCTAssertEqual(restored.fetchedAt, payload.fetchedAt)
+        XCTAssertEqual(restored.dailyUsage, payload.dailyUsage)
+        XCTAssertEqual(restored.monthlyUsage, payload.monthlyUsage)
+        XCTAssertNil(restored.thirtyDayUsage)
+        XCTAssertEqual(restored.dailyUsageWithHistory, payload.dailyUsage)
+        for key in ["password", "accessToken", "refreshToken", "credentials", "couponData", "sequenceNo",
+                    "hdoCode", "highSpeedText", "billNoList", "jmbNumberChangePossible"] {
+            XCTAssertFalse(shortcutJSON.contains("\"\(key)\""))
         }
         // 旧キャッシュの欠損フィールドを既定値で受け入れない。
-        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         object.removeValue(forKey: "historyFetchedAt")
         XCTAssertThrowsError(try decoder.decode(AggregatePayload.self,
             from: JSONSerialization.data(withJSONObject: object)))
+    }
 
-        let html = """
-        <form><input name="hdoCode" value="hdu00000001"><input name="_csrf" value="fixture"></form>
+    func testDailyTable_PreservesMissingRowsAndConvertsUnits() throws {
+        let parser = DataUsageHTMLParser(html: """
+        <form><input name="hdoCode" value="incomplete"></form>
+        <form><INPUT id='hdoCode' value='L1'><input value='fixture' name='_csrf'></form>
+        <div class="viewdata"><div class="viewdata-title">回線📱<br />A&amp;B<br>プラン</div>
+        <table class="viewdatatbl">
+        <tr class="viewdata-header"><th>日付</th><th>高速</th><th>低速</th></tr>
+        <tr><th>2026/1/3</th><td>1.5 gb</td><td>1,024&nbsp;MB</td></tr>
+        <tr><td>2026/1/2</td><td>-2MB</td><td>NaN</td></tr>
+        <tr><td>2026/1/1</td><td class="viewdata-detail-cell-none" colspan="2"> 集計中 </td></tr>
+        </table></div>
+        """)
+        let forms = parser.extractLandingPageForms().forms
+        XCTAssertEqual(forms.map(\.hdoCode), ["L1"])
+        XCTAssertEqual(forms.first?.csrfToken, "fixture")
+        let service = try XCTUnwrap(parser.parseDailyService(hdoCode: "L1"))
+        XCTAssertEqual(service.titlePrimary, "回線📱")
+        XCTAssertEqual(service.titleDetail, "A&B / プラン")
+        XCTAssertEqual(service.entries.map(\.hasData), [true, true, false])
+        XCTAssertEqual(service.entries.map(\.total), [2560, 0, 0])
+        XCTAssertEqual(service.entries.first?.highSpeedText, "1536.0MB")
+        XCTAssertEqual(service.entries.last?.id, "2026年01月01日")
+        XCTAssertEqual(service.entries.last?.note, "集計中")
+    }
+
+    func testDailyHistory_MergesMissingValuesWithoutReplacingCurrentUsage() throws {
+        var payload = try gapiPayload()
+        let parser = DataUsageHTMLParser(html: """
         <div class="viewdata"><div class="viewdata-title">070-0000-0001<br>ギガプラン</div>
         <table class="viewdatatbl"><tr><td>2026年7月31日（金）</td><td>1GB</td><td>2MB</td></tr>
         <tr><td>2026年8月1日（土）</td><td>50MB</td><td>3MB</td></tr></table></div>
-        """
-        let parser = DataUsageHTMLParser(html: html)
-        XCTAssertEqual(parser.extractLandingPageForms().forms.count, 1)
+        """)
         let table = try XCTUnwrap(parser.parseDailyService(hdoCode: "hdu00000001"))
         let normalized = try DailyUsageMerger.match(history: [table], lines: payload.top.serviceInfoList)
-        let merged = DailyUsageMerger.merge(history: normalized, current: payload.dailyUsage)
-        XCTAssertEqual(merged.first?.entries.first { $0.dateLabel == "2026年07月31日" }?.highSpeedMB, 1024)
-        XCTAssertEqual(merged.first?.entries.first { $0.dateLabel == "2026年08月01日" }?.highSpeedMB, 100)
-        XCTAssertEqual(Set(merged[0].entries.map(\.id)).count, merged[0].entries.count)
-        // 表を別保存し、GAPI値を正本にしたまま古い日付・低速値を補完する。
-        var withHistory = payload
-        withHistory.thirtyDayUsage = normalized
-        XCTAssertEqual(withHistory.dailyUsage, payload.dailyUsage)
-        XCTAssertEqual(withHistory.dailyUsageWithHistory, merged)
-        let restoredHistory = try decoder.decode(AggregatePayload.self,
-            from: JSONEncoder().encode(withHistory))
-        XCTAssertEqual(restoredHistory.thirtyDayUsage, normalized)
-        XCTAssertEqual(restoredHistory.dailyUsageWithHistory, merged)
-        XCTAssertNil(restored.thirtyDayUsage)
-        XCTAssertEqual(restored.dailyUsageWithHistory, payload.dailyUsage)
-        let correctedTable = DailyUsageService(lineID: table.lineID, titlePrimary: table.titlePrimary,
-            titleDetail: table.titleDetail, entries: [DailyUsageEntry(dateLabel: "2026年7月31日",
-                highSpeedMB: 2048, lowSpeedMB: 4, note: nil, hasData: true)])
-        withHistory.thirtyDayUsage = [correctedTable]
-        XCTAssertEqual(withHistory.dailyUsageWithHistory.first?.entries
-            .first { $0.dateLabel == "2026年07月31日" }?.highSpeedMB, 2048)
+        let current = payload.dailyUsage
+        payload.thirtyDayUsage = normalized
+        let merged = DailyUsageMerger.merge(history: normalized, current: current)
+        let entries = try XCTUnwrap(merged.first).entries
+        XCTAssertEqual(entries.first { $0.id == "2026年07月31日" }?.highSpeedMB, 1024)
+        XCTAssertEqual(entries.first { $0.id == "2026年08月01日" }?.highSpeedMB, 100)
+        XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
+        XCTAssertEqual(payload.dailyUsage, current)
+        XCTAssertEqual(payload.dailyUsageWithHistory, merged)
+        let restored = try JSONDecoder().decode(AggregatePayload.self, from: JSONEncoder().encode(payload))
+        XCTAssertEqual(restored.thirtyDayUsage, normalized)
+        XCTAssertEqual(restored.dailyUsageWithHistory, merged)
+
+        payload.thirtyDayUsage = [service(table.id, [day("2026年7月31日", 2048, 4)])]
+        XCTAssertEqual(payload.dailyUsageWithHistory.first?.entries.first { $0.id == "2026年07月31日" }?.highSpeedMB, 2048)
         XCTAssertThrowsError(try DailyUsageMerger.match(history: [table], lines: []))
-        let missingValues = DailyUsageService(lineID: "hdu00000001", titlePrimary: "fixture", titleDetail: nil,
-            entries: [DailyUsageEntry(dateLabel: "2026年8月1日", highSpeedMB: nil,
-                                      lowSpeedMB: nil, note: nil, hasData: false)])
-        XCTAssertEqual(DailyUsageMerger.merge(history: normalized, current: [missingValues])[0]
-            .entries.first { $0.dateLabel == "2026年08月01日" }?.highSpeedMB, 50)
-        let nextYear = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
-        let recentDecember = try decoder.decode(GAPIDataTrafficResponse.self, from: Data("""
+        // 高速と低速は独立して補完し、実測 0 を欠測と混同しない。
+        let label = "2026年8月1日"
+        for (reading, expected) in [
+            (day(label, nil, hasData: false), day(label, 50, 3)),
+            (day(label, 0), day(label, 0, 3)),
+            (day(label, nil, 0), day(label, 50, 0))
+        ] {
+            let filled = DailyUsageMerger.merge(history: normalized, current: [service(table.id, [reading])])
+            XCTAssertEqual(filled.first?.entries.first, expected)
+        }
+    }
+
+    func testRecentUsage_RollsDecemberIntoPreviousYear() throws {
+        let nextYear = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)))
+        let recentDecember: GAPIDataTrafficResponse = try decode("""
         {"dataTraffic":{"hdcList":[{"serviceCode":"hdc1","lineServiceCode":"hdu1",
         "lastSevenDaysDataList":{"lastSevenDaysDataHighUnit":"GB","dailyDataList":[
         {"month":"12","date":"31","high":"1"}]}}]}}
-        """.utf8))
+        """)
         let rollover = MyIIJmioPayloadMapper.mergeRecentUsage([], dataTraffic: recentDecember,
                                                              now: nextYear, calendar: calendar)
         XCTAssertEqual(rollover.first?.entries.first?.dateLabel, "2026年12月31日")
         XCTAssertEqual(rollover.first?.entries.first?.highSpeedMB, 1024)
-
-        // mainHddとhddList重複は同一回線として扱い、同一契約の別回線は保持。
-        let grouped = try decoder.decode(GAPIDataTrafficResponse.self, from: Data("""
-        {"dataTraffic":{"hddList":[{"serviceCode":"hdd1","lineServiceCodeList":[
-        {"lineServiceCode":"hdu1"},{"lineServiceCode":"hdu2"}]}],
-        "mainHdd":[{"serviceCode":"hdd1","lineServiceCodeList":[{"lineServiceCode":"hdu1"}]}]}}
-        """.utf8))
-        XCTAssertEqual(grouped.dataTraffic.resolvedLines.map(\.id), ["hdu1", "hdu2"])
-    }
-
-    func testRefreshRoutes_ThirtyDayRequestsOnlyInUsageHistory() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let service = try String(contentsOf: root.appendingPathComponent("Shared/WidgetRefreshService.swift"), encoding: .utf8)
-        let historyMethod = try XCTUnwrap(service.range(of: "func refreshUsageHistory()"))
-        XCTAssertFalse(service[..<historyMethod.lowerBound].contains("dailyClient.fetchThirtyDays"))
-        XCTAssertTrue(service[historyMethod.lowerBound...].contains("dailyClient.fetchThirtyDays"))
-        let tabs = try String(contentsOf: root.appendingPathComponent("IIJWidget/Views/Root/MainTabView.swift"), encoding: .utf8)
-        XCTAssertTrue(tabs.contains(".task(id: selectedSection)"))
-        XCTAssertTrue(tabs.contains("guard selectedSection == .usage else { return }"))
-        XCTAssertTrue(tabs.contains("await viewModel.refreshUsageHistory()"))
     }
 }
