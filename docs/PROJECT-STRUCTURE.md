@@ -129,7 +129,7 @@ WidgetRefreshService
 | `AccentColorSettings.store` / `DisplayPreferences.store` / `AppGroup.usageAlerts` | 色・表示・アラート設定 |
 | `DebugResponseStore` / `RefreshLogStore` | デバッグ用応答と更新結果の履歴 |
 
-旧形式キャッシュの読み込み・移行は行わず、GAPI を再取得します。デバッグデータには個人の契約・請求・通信量が含まれる可能性があるため、リポジトリへの追加や外部共有の前に内容を確認します。
+旧形式のアプリ用キャッシュは移行せず、GAPI を再取得します。ウィジェットは先頭回線だけを保存していた旧 v2 も読み込み、実測と区別できない仮の容量や残量は表示しません。デバッグデータには個人の契約・請求・通信量が含まれる可能性があるため、リポジトリへの追加や外部共有の前に内容を確認します。
 
 ## ウィジェットの責務
 
@@ -137,21 +137,25 @@ WidgetRefreshService
 
 | ファイル | 責務 |
 | --- | --- |
-| `Shared/WidgetSnapshot.swift` | 表示用の保存モデルと値の導出 |
-| `Shared/WidgetSnapshot+Payload.swift` | `AggregatePayload` から表示モデルへの変換 |
+| `Shared/WidgetSnapshot.swift` | 回線の選択順・件数、日別と月別の表示期間、旧スナップショットの読み込み |
+| `Shared/WidgetSnapshot+Payload.swift` | 回線 ID 別の残量と使用量、契約全体の月別請求額を `AggregatePayload` から抽出 |
 | `Shared/AppGroup.swift` | スナップショットの保存・読み込み |
-| `Shared/WidgetTimelineSchedule.swift` | 次回更新要求時刻と成功表示の終了時刻の計算。WidgetKit 非依存 |
+| `Shared/WidgetTimelineSchedule.swift` | 次回更新要求、更新中・成功表示の期限、日本時間の午前0時の日付切り替え。WidgetKit 非依存 |
+| `Shared/WidgetRefreshCoordinator.swift` | 同じ拡張プロセス内で重なった自動更新の共有、失敗直後の再取得抑制 |
 | `RemainingDataWidget/RemainingDataProvider.swift` | 更新結果／キャッシュから WidgetKit entry と timeline を構成 |
 | `RemainingDataWidget/RemainingDataPresentation.swift` | snapshot と設定から表示用の値を組み立て |
-| `RemainingDataWidget/RemainingDataHomeViews.swift` | Small／Medium の表示 |
+| `RemainingDataWidget/RemainingDataHomeViews.swift` | Small／Medium／Large の表示。回線ごとのグラフを最大1／2／4件配置 |
 | `RemainingDataWidget/RemainingDataAccessoryViews.swift` | ロック画面アクセサリの表示 |
-| `RemainingDataWidget/RemainingDataMeters.swift` | 残量メーター |
+| `RemainingDataWidget/RemainingDataMeters.swift` | 残量リング、回線間で縦軸をそろえた棒グラフ |
 | `RemainingDataWidget/WidgetRefreshControls.swift` | ホーム画面用の更新操作・状態表示 |
 | `RemainingDataWidget/RefreshWidgetIntent.swift` | 手動更新とスナップショット状態の同期 |
-| `RemainingDataWidget/ConfigurationAppIntent.swift` | ウィジェットごとの表示設定 |
+| `RemainingDataWidget/ConfigurationAppIntent.swift` | ウィジェットごとの表示データ、回線候補、配色の設定 |
 | `RemainingDataWidget/RemainingDataWidget.swift` | family の振り分けと Widget 定義 |
 
 自動更新間隔は `WidgetTimelineSchedule.refreshInterval` の30分です。これは WidgetKit に渡す再取得希望時刻であり、30分おきの実行保証ではありません。取得失敗時は保存済みの値を表示します。ロック画面はタップでアプリを開き、ホーム画面には更新インテントのボタンを残します。
+
+- 自動更新は取得から60秒未満のスナップショットを再利用し、同時要求は実行中の処理に合流します。失敗後15秒間は自動再試行を抑えます。手動更新は開始時刻を保存し、2分で更新中の扱いを終了します。古い処理の完了時には新しい更新の状態を消しません。
+- 残量・今日・日別グラフの取得時刻は回線別に保存します。残量だけの更新でキャッシュの当日値に新しい時刻を付けません。30日表の取得時は、表示期間内の値を補った場合だけ対応する時刻を進め、月別・請求用の `historyFetchedAt` は変更しません。
 
 ## 使いすぎ通知とショートカット
 

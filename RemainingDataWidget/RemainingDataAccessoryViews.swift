@@ -2,47 +2,75 @@ import SwiftUI
 
 extension RemainingDataPresentation {
     @ViewBuilder var circular: some View {
-        if showsSuccess {
-            Image(systemName: "checkmark.circle.fill").font(.title2)
-                .symbolRenderingMode(.palette).foregroundStyle(.white, .green)
-        } else if isRefreshing {
-            ZStack {
-                Circle().strokeBorder(.primary.opacity(0.2), lineWidth: 4)
-                Text("更新中").font(.caption2.weight(.semibold))
+        if showsSuccess || isRefreshing {
+            Image(systemName: showsSuccess ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath")
+                .font(.title2).accessibilityLabel(showsSuccess ? "更新完了" : "更新中")
+        } else if let item = series.first {
+            if content == .balance, let service = item.service {
+                if let ratio = service.remainingRatio, let remaining = service.remainingGB {
+                    Gauge(value: ratio) {
+                        Text("GB")
+                    } currentValueLabel: {
+                        Text(String(format: "%.1f", remaining))
+                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                    }
+                    .gaugeStyle(.accessoryCircular)
+                    .accessibilityLabel("\(lineName(service))のデータ残量")
+                } else {
+                    VStack(spacing: 1) {
+                        Text("残量").font(.caption2)
+                        Text(shortBalance(service)).font(.caption.bold())
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                }
+            } else {
+                VStack(spacing: 1) {
+                    Text(content == .billing ? "請求額" : period(item)).font(.caption2)
+                    Text(amount(item.samples.last?.value)).font(.caption.bold())
+                }
+                .lineLimit(1).minimumScaleFactor(0.6)
             }
-        } else if let service {
-            Gauge(value: service.remainingGB, in: 0...service.totalCapacityGB) {
-                Text("GB")
-            } currentValueLabel: {
-                gigabytes(service.remainingGB, size: 14, weight: .semibold, compact: true)
-            }
-            .gaugeStyle(.accessoryCircular)
         } else {
-            Text("-").font(.caption)
+            Text("—")
         }
+    }
+
+    private func shortBalance(_ service: WidgetServiceSnapshot) -> String {
+        service.remainingGB.map { String(format: "%.1fGB", $0) } ?? "—"
     }
 
     var inline: Text {
         if showsSuccess { return Text("更新完了") }
         if isRefreshing { return Text("更新中") }
-        guard let service else { return Text("データ未取得") }
-        let remaining = gigabytes(service.remainingGB, size: 12, weight: .semibold)
-        let capacity = gigabytes(service.totalCapacityGB, size: 12, weight: .semibold)
-        let unit = Font.system(size: 12 * 0.85, weight: .semibold, design: .rounded)
-        return Text("残\(remaining)\(Text("GB / ").font(unit))\(capacity)\(Text("GB").font(unit))")
-            .font(.system(size: 12, weight: .semibold, design: .rounded))
+        guard let item = series.first else { return Text("データ未取得") }
+        let usage = amount(item.samples.last?.value)
+        if content == .balance, let service = item.service {
+            return Text("残\(shortBalance(service))・今日\(usage)")
+        }
+        return Text("\(period(item)) \(usage)")
     }
 
-    var rectangular: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let service {
-                Text(title).font(.caption.weight(.semibold))
-                linearMeter(ratio: service.remainingRatio).frame(height: 8)
-                Text(String(format: "残量 %.2fGB / %.2fGB", service.remainingGB, service.totalCapacityGB))
-            } else {
-                Text("IIJmioデータ未取得")
+    @ViewBuilder var rectangular: some View {
+        if let item = series.first {
+            VStack(alignment: .leading, spacing: 2) {
+                if let service = item.service {
+                    Text(lineName(service)).font(.caption2.weight(.medium))
+                }
+                if content == .balance, let service = item.service {
+                    let remaining = service.remainingGB.map { String(format: "%.2f GB", $0) } ?? "—"
+                    Text("残り \(remaining)").font(.headline)
+                    if let ratio = service.remainingRatio {
+                        ProgressView(value: ratio).progressViewStyle(.linear)
+                    }
+                    Text("今日 \(amount(item.samples.last?.value))").font(.caption)
+                } else {
+                    Text("\(period(item)) \(amount(item.samples.last?.value))").font(.subheadline.bold())
+                    bars(item, labels: false).frame(height: 22)
+                }
             }
+            .lineLimit(1).minimumScaleFactor(0.75).monospacedDigit()
+        } else {
+            Text("IIJmio データ未取得")
         }
-        .font(.footnote)
     }
 }

@@ -4,36 +4,47 @@ struct RemainingDataEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
     let accentColors: AccentColorSettings
+    let content: WidgetContent
+    let lineIDs: [String]
 }
 
 struct RemainingDataProvider: AppIntentTimelineProvider {
     typealias Intent = RemainingDataConfigurationIntent
 
     func placeholder(in context: Context) -> RemainingDataEntry {
-        .init(date: Date(), snapshot: .placeholder, accentColors: AccentColorSettings.load())
+        .init(date: Date(), snapshot: Self.previewSnapshot, accentColors: .default, content: .balance, lineIDs: [])
     }
 
     func snapshot(for configuration: Intent, in context: Context) async -> RemainingDataEntry {
-        if context.isPreview { return placeholder(in: context) }
-        let snapshot = AppGroup.snapshot.load()
-        return .init(date: snapshot?.fetchedAt ?? Date(), snapshot: snapshot,
-                     accentColors: configuration.accentSettings)
+        .init(date: Date(), snapshot: context.isPreview ? Self.previewSnapshot : AppGroup.snapshot.load(),
+              accentColors: configuration.accentSettings, content: configuration.content,
+              lineIDs: configuration.selectedLines ?? [])
     }
 
     func timeline(for configuration: Intent, in context: Context) async -> Timeline<RemainingDataEntry> {
-        let snapshot = context.isPreview ? nil : await loadSnapshotForTimeline()
+        let snapshot = context.isPreview ? Self.previewSnapshot : await loadSnapshotForTimeline()
         let schedule = WidgetTimelineSchedule(snapshot: snapshot, now: Date())
-        let accent = context.isPreview ? AccentColorSettings.load() : configuration.accentSettings
+        let accent = configuration.accentSettings
+        let ids = configuration.selectedLines ?? []
         let entries = schedule.entries.map {
-            RemainingDataEntry(date: $0.date, snapshot: context.isPreview ? .placeholder : $0.snapshot, accentColors: accent)
+            RemainingDataEntry(date: $0.date, snapshot: $0.snapshot, accentColors: accent,
+                               content: configuration.content, lineIDs: ids)
         }
         return Timeline(entries: entries, policy: .after(schedule.refreshDate))
     }
 
+    private static var previewSnapshot: WidgetSnapshot? {
+        WidgetSnapshot(payload: MockPayloadProvider.aggregatePayload())
+    }
+
     private func loadSnapshotForTimeline() async -> WidgetSnapshot? {
-        let cached = AppGroup.snapshot.load()
-        guard cached?.isRefreshing != true else { return cached }
-        let payload = try? await WidgetRefreshService().refreshAndLog(.widgetAutomatic)
-        return payload.flatMap { WidgetSnapshot(payload: $0, fallback: cached) } ?? AppGroup.snapshot.load()
+        // ウィジェットの追加・編集やアプリの取得直後は、全構成で同じ最新データを使う。
+        if let cached = AppGroup.snapshot.load(), cached.canSkipAutomaticRefresh(at: Date()) { return cached }
+        await WidgetRefreshCoordinator.shared.refreshIfNeeded {
+            // 別の構成が先に取得を終えた、または手動更新が始まった場合は通信しない。
+            guard AppGroup.snapshot.load()?.canSkipAutomaticRefresh(at: Date()) != true else { return }
+            _ = try await WidgetRefreshService().refreshAndLog(.widgetAutomatic)
+        }
+        return AppGroup.snapshot.load()
     }
 }

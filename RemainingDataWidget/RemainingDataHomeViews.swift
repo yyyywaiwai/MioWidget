@@ -1,67 +1,248 @@
 import SwiftUI
 
 extension RemainingDataPresentation {
-    func home(small: Bool) -> some View {
-        VStack(alignment: .leading, spacing: small ? 10 : 14) {
-            HStack(spacing: small ? 6 : 10) {
-                if !small {
-                    HStack(spacing: 8) {
-                        Image(systemName: "simcard.fill").font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                        Text(title).font(.system(.headline, design: .rounded, weight: .bold))
-                            .lineLimit(1).minimumScaleFactor(0.8)
+    var home: some View {
+        VStack(spacing: large && series.count < 4 ? 10 : 4) {
+            header
+            if let first = series.first {
+                if small {
+                    compact(first)
+                } else if large && series.count == 1 {
+                    expanded(first)
+                } else if large || series.count == 1 {
+                    ForEach(series) { item in
+                        if item.id != first.id { Divider() }
+                        row(item)
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        ForEach(series) { item in
+                            if item.id != first.id { Divider() }
+                            column(item)
+                        }
                     }
                 }
-                Spacer(minLength: small ? 0 : nil)
-                refreshControls
-            }
-            if small && (isRefreshing || service == nil) {
-                VStack(spacing: isRefreshing ? 8 : 6) {
-                    if isRefreshing { ProgressView().scaleEffect(0.8) } else { noDataIcon }
-                    Text(isRefreshing ? "更新中" : "データ未取得")
-                        .font(.system(.caption, design: .rounded, weight: .medium)).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, minHeight: 100)
             } else {
-                HStack(spacing: small ? nil : 16) {
-                    if !small { summary }
-                    Spacer(minLength: small ? 0 : nil)
-                    if let service {
-                        circularMeter(service, size: small ? 100 : 88)
+                emptyState
+            }
+        }
+        .fontDesign(.rounded)
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.72)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            let compactLine = small && content == .balance ? series.first?.service : nil
+            if compactLine == nil {
+                let accent = content == .balance ? entry.accentColors.monthlyChart : palette
+                Image(systemName: content.icon)
+                    .foregroundStyle(LinearGradient(colors: accent.chartGradient, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .widgetAccentable()
+                    .accessibilityHidden(true)
+            }
+            let title = compactLine.map(lineName) ?? (small ? content.compactTitle : content.title)
+            Text(small && isRefreshing && !series.isEmpty ? "更新中" : title)
+                .font(.system(size: small ? 13 : 15, weight: .bold))
+            Spacer(minLength: 0)
+            if !small, let snapshot = entry.snapshot, !series.isEmpty {
+                Group {
+                    if isRefreshing {
+                        Text("更新中")
+                    } else if showsSuccess {
+                        Text("更新完了")
                     } else {
-                        Circle().stroke(Color.primary.opacity(0.08), lineWidth: 10)
-                            .overlay { noDataIcon }.frame(width: 88, height: 88)
+                        Text(updateTime(snapshot))
                     }
-                    if small { Spacer(minLength: 0) }
                 }
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
             }
-            if small { Spacer(minLength: 0) }
+            refreshButton
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding()
     }
 
-    private var noDataIcon: some View {
-        Image(systemName: "antenna.radiowaves.left.and.right.slash").font(.system(size: 24)).foregroundStyle(.tertiary)
+    private func updateTime(_ snapshot: WidgetSnapshot) -> String {
+        func clock(_ date: Date) -> String {
+            Calendar.current.isDate(date, inSameDayAs: entry.date)
+                ? date.formatted(.dateTime.hour().minute())
+                : date.formatted(.dateTime.month().day().hour().minute())
+        }
+        if content == .monthly || content == .billing {
+            return clock(snapshot.historyFetchedAt ?? snapshot.fetchedAt)
+        }
+        // 複数回線なら古い側の時刻を表示し、一部の取得だけで全回線を最新に見せない。
+        let lines = series.compactMap(\.service)
+        let remaining = lines.compactMap(\.remainingFetchedAt).min()
+        let daily = lines.compactMap(\.dailyFetchedAt).min()
+        let today = series.compactMap { item in
+            item.samples.last?.value == nil ? nil : item.service?.todayFetchedAt
+        }.min()
+        if content == .balance, let remaining {
+            if let today, clock(remaining) != clock(today) {
+                return "残量 \(clock(remaining))  今日 \(clock(today))"
+            }
+            return clock(remaining)
+        }
+        if let today, let daily, clock(today) != clock(daily) {
+            return "今日 \(clock(today))  履歴 \(clock(daily))"
+        }
+        return (today ?? daily).map(clock) ?? ""
     }
 
-    private var summary: some View {
-        VStack(alignment: .leading, spacing: service == nil ? 4 : 8) {
-            if let service {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    gigabytes(service.remainingGB, size: 32)
-                    Text("GB").font(.system(.subheadline, design: .rounded, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .monospacedDigit()
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10)).foregroundStyle(.tertiary)
-                    Text(entry.snapshot?.fetchedAt ?? entry.date, format: .dateTime.hour().minute())
-                        .font(.system(.caption2, design: .rounded)).foregroundStyle(.secondary)
+    @ViewBuilder private func compact(_ item: WidgetSeries) -> some View {
+        if content == .balance, let service = item.service {
+            if service.remainingRatio != nil {
+                GeometryReader { geometry in
+                    ring(service, size: min(geometry.size.width, geometry.size.height), showsAmount: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                Text("データ未取得").font(.system(.headline, design: .rounded)).foregroundStyle(.secondary)
-                Text("アプリで最新取得を実行").font(.system(.caption2, design: .rounded)).foregroundStyle(.tertiary)
+                VStack(spacing: 2) {
+                    Text("残量").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    balance(service, size: 28)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            usage(item, size: 14)
+        } else {
+            column(item)
+        }
+    }
+
+    // 横長の2回線表示。カードを入れ子にせず、中央の罫線だけで回線を分ける。
+    @ViewBuilder private func column(_ item: WidgetSeries) -> some View {
+        if content == .balance, let service = item.service {
+            VStack(spacing: 5) {
+                lineLabel(service)
+                HStack(spacing: 6) {
+                    ring(service, size: 44)
+                    balance(service, size: 22)
+                }
+                .frame(minHeight: 44)
+                usage(item, size: 14)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                if let service = item.service { lineLabel(service) }
+                usage(item, size: small ? 21 : 20)
+                bars(item)
             }
         }
+    }
+
+    private func row(_ item: WidgetSeries) -> some View {
+        let roomy = series.count < 3
+        return HStack(spacing: roomy ? 16 : 10) {
+            if content == .balance, let service = item.service {
+                let size: CGFloat = roomy ? 76 : series.count == 4 ? 50 : 60
+                if service.remainingRatio != nil {
+                    ring(service, size: size)
+                } else if series.contains(where: { $0.service?.remainingRatio != nil }) {
+                    // 割合を表示できない行も、ほかの回線と数値とグラフの位置をそろえる。
+                    Image(systemName: "simcard")
+                        .font(.system(size: size * 0.52, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: size, height: size)
+                        .accessibilityHidden(true)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                if let service = item.service { lineLabel(service) }
+                if content == .balance, let service = item.service {
+                    balance(service, size: roomy ? 28 : 22)
+                    if roomy, let total = service.totalCapacityGB {
+                        Text("全 \(total, specifier: "%.1f") GB")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                } else {
+                    usage(item, size: roomy ? 23 : 18, vertical: roomy)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 6) {
+                if content == .balance { usage(item, size: roomy ? 16 : 14) }
+                bars(item, labels: content != .balance)
+                    .frame(maxHeight: roomy ? (large ? 94 : 74) : 46)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func expanded(_ item: WidgetSeries) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 18) {
+                if content == .balance, let service = item.service {
+                    ring(service, size: 110)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    if let service = item.service { lineLabel(service) }
+                    if content == .balance, let service = item.service {
+                        balance(service, size: 34)
+                        if let total = service.totalCapacityGB {
+                            Text("全 \(total, specifier: "%.1f") GB")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        usage(item, size: 34, vertical: true)
+                    }
+                }
+            }
+            Divider()
+            HStack {
+                Text(content == .monthly || content == .billing ? "月別推移" : "直近7日間")
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 4)
+                if content == .balance { usage(item, size: 16) }
+            }
+            bars(item, values: true)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func lineLabel(_ service: WidgetServiceSnapshot) -> some View {
+        Text(lineName(service)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+    }
+
+    private func balance(_ service: WidgetServiceSnapshot, size: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(service.remainingGB.map { String(format: "%.2f", $0) } ?? "—")
+                .font(.system(size: size, weight: .bold))
+            if service.remainingGB != nil {
+                Text("GB").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("残量")
+        .accessibilityValue(service.remainingGB.map { String(format: "%.2f GB", $0) } ?? "未取得")
+        .accessibilityHidden(service.remainingRatio != nil)
+    }
+
+    private func usage(_ item: WidgetSeries, size: CGFloat, vertical: Bool = false) -> some View {
+        let layout = vertical || content == .billing
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 5))
+        return layout {
+            Text(period(item)).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            Text(amount(item.samples.last?.value)).font(.system(size: size, weight: .bold))
+                .accessibilityLabel(item.samples.last?.value == nil ? "未取得" : amount(item.samples.last?.value))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 5) {
+            Image(systemName: isRefreshing ? "arrow.triangle.2.circlepath" : "antenna.radiowaves.left.and.right.slash")
+                .font(.title3).foregroundStyle(.secondary)
+            Text(isRefreshing ? "更新中" : "データ未取得").font(.subheadline.bold())
+            if !isRefreshing {
+                Text("アプリで最新取得").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

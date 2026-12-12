@@ -15,7 +15,7 @@ struct WidgetRefreshService {
         let stored = forceManualLogin || manualMock ? nil : try AppGroup.credentials.load()
         if manualMock || stored?.isMock == true {
             if manualMock, let manualCredentials { try? AppGroup.credentials.save(manualCredentials) }
-            return save(MockPayloadProvider.aggregatePayload(), source: .mock)
+            return save(MockPayloadProvider.aggregatePayload(), source: .mock, trigger: trigger)
         }
         if forceManualLogin { clearSessionArtifacts() }
 
@@ -39,7 +39,7 @@ struct WidgetRefreshService {
         try Task.checkCancellation()
         if !forceManualLogin, try AppGroup.credentials.load() != stored { throw CancellationError() }
         if let manualCredentials, manualCredentials != stored { try AppGroup.credentials.save(manualCredentials) }
-        let result = save(payload, source: source)
+        let result = save(payload, source: source, trigger: trigger, update: .traffic(daily))
         // 通知にはキャッシュとマージする前の新しい値だけを渡す。
         if let accountID = try? AppGroup.session.load()?.mioId {
             await UsageAlertNotifier.notify(payload: payload, freshDailyUsage: daily, accountID: accountID)
@@ -60,6 +60,9 @@ struct WidgetRefreshService {
               try AppGroup.credentials.load() == credentials else { throw ThirtyDayUsageError.invalidSession }
         latest.thirtyDayUsage = normalized
         AppGroup.payload.save(latest)
+        if let snapshot = WidgetSnapshot(payload: latest, fallback: AppGroup.snapshot.load(), update: .thirtyDays(Date())) {
+            AppGroup.snapshot.save(snapshot)
+        }
         return latest
     }
 
@@ -87,10 +90,14 @@ struct WidgetRefreshService {
         return try await request(credentials)
     }
 
-    private func save(_ payload: AggregatePayload, source: LoginSource) -> RefreshOutcome {
+    private func save(_ payload: AggregatePayload, source: LoginSource, trigger: RefreshLogEntry.Trigger,
+                      update: WidgetSnapshot.UsageUpdate = .full) -> RefreshOutcome {
         AppGroup.payload.save(payload)
-        if let snapshot = WidgetSnapshot(payload: payload, fallback: AppGroup.snapshot.load()) {
-            AppGroup.snapshot.save(snapshot.updatingSuccessUntil(Date().addingTimeInterval(3)))
+        if let snapshot = WidgetSnapshot(payload: payload, fallback: AppGroup.snapshot.load(), update: update) {
+            let expiry = trigger == .widgetAutomatic ? nil : Date().addingTimeInterval(3)
+            AppGroup.snapshot.save(snapshot.updatingSuccessUntil(expiry))
+        } else {
+            AppGroup.snapshot.clear()
         }
         let text = DebugPrettyFormatter.prettyJSONString(payload)
         if let text {

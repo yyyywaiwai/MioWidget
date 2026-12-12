@@ -43,19 +43,19 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		B9D76F81308B6E4B005CE112 /* Widget extension Info.plist */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				WidgetExtensionInfo.plist,
-			);
-			target = A567880D2EC1500000C50874 /* RemainingDataWidget */;
-		};
-		A5F3D0CE2F3D0CE0000000CE /* PBXFileSystemSynchronizedBuildFileExceptionSet for Info.plist */ = {
+		A5F3D0CE2F3D0CE0000000CE /* Exceptions for "IIJWidget" folder in "MioWIdget" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
 			);
 			target = A56787032EC1360000C50874 /* MioWIdget */;
+		};
+		B9D76F81308B6E4B005CE112 /* Exceptions for "RemainingDataWidget" folder in "RemainingDataWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				WidgetExtensionInfo.plist,
+			);
+			target = A567880D2EC1500000C50874 /* RemainingDataWidget */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -63,7 +63,7 @@
 		A56787062EC1360000C50874 /* IIJWidget */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				A5F3D0CE2F3D0CE0000000CE /* PBXFileSystemSynchronizedBuildFileExceptionSet for Info.plist */,
+				A5F3D0CE2F3D0CE0000000CE /* Exceptions for "IIJWidget" folder in "MioWIdget" target */,
 			);
 			path = IIJWidget;
 			sourceTree = "<group>";
@@ -76,7 +76,7 @@
 		A567880B2EC1500000C50874 /* RemainingDataWidget */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				B9D76F81308B6E4B005CE112 /* Widget extension Info.plist */,
+				B9D76F81308B6E4B005CE112 /* Exceptions for "RemainingDataWidget" folder in "RemainingDataWidget" target */,
 			);
 			path = RemainingDataWidget;
 			sourceTree = "<group>";

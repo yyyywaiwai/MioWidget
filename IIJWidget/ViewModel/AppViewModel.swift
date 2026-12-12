@@ -59,6 +59,7 @@ final class AppViewModel {
         payload = nil
         state = .ready
         service.clearSessionArtifacts()
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.remainingData)
     }
 
     func fetchBillDetail(for entry: BillSummaryResponse.BillEntry) async throws -> BillDetailResponse {
@@ -100,10 +101,10 @@ final class AppViewModel {
                 let changed = manual != nil && !credentialFieldsHidden && (try? AppGroup.credentials.load()) != manual
                 let outcome = try await service.refresh(trigger, manualCredentials: manual, forceManualLogin: changed)
                 try Task.checkCancellation()
-                WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.remainingData)
                 payload = outcome.payload
                 updateLogin(after: outcome.loginSource)
             }
+            WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.remainingData)
             state = .ready
             RefreshLogStore().append(trigger)
             return .success(())
