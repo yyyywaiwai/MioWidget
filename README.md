@@ -1,165 +1,134 @@
-# IIJWidget
+# MioWidget
 
-IIJWidget は MyIIJmio の GAPI（非公開 API）を利用して、残データ量・請求・回線状態・通信量を表示する非公式の iOS / iPadOS アプリです。SwiftUI アプリと WidgetKit 拡張でデータを共有し、ローカル通知とショートカットによる更新にも対応しています。
+<img src="docs/images/icon.png" width="72" align="right" alt="MioWidgetのアイコン">
 
-Xcode プロジェクト名は `IIJWidget`、**アプリのターゲット／スキーム名は `MioWIdget`**、生成されるアプリは `MioWidget.app` です。
+iPhoneのホーム画面やロック画面で、IIJmioのデータ残量を確認できます。アプリを開くと、回線ごとの通信量や毎月の請求明細も見られます。
 
-## 特徴
+MioWidgetは個人が開発した無料の非公式アプリです。iOS 17以降のiPhoneとiPadOS 17以降のiPadに対応しています。
 
-- **アプリ**: ホーム／利用量／請求／設定の各タブで、残量・月別／日別利用量・請求明細をカードと Swift Charts で表示します。手動更新・引っ張って更新・通常の自動更新は GAPI を使います。
-- **補助的な30日履歴**: 利用量タブを開いた時にだけ30日表を取得します。GAPI の日次データとは分離して保存し、表示時に GAPI の値を優先して統合します。表の取得に失敗しても、保持済みの GAPI データは破棄しません。
-- **ウィジェット**: ホーム画面の Small／Medium と、ロック画面の Inline／Circular／Rectangular に対応します。ホーム画面では手動更新、ロック画面ではタップによるアプリ起動を提供します。自動更新は約30分後の再取得を WidgetKit に要求しますが、実行時刻は iOS が決めます。
-- **共有ロジック**: API 通信・レスポンス変換・キャッシュ方針・スナップショット・通知判定を `Shared/` に集約しています。資格情報と Bearer token は共有 Keychain、表示用キャッシュと設定は App Group で共有します。
-- **CLI とテスト**: `Tools/IIJFetcher` は本番ソースへの相対シンボリックリンクを利用します。実通信 CLI と、匿名化したデータによるネットワーク非依存のユニットテストを分けています。
+[![App Storeからダウンロード](https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/ja-jp)](https://apps.apple.com/jp/app/miowidget/id6758489056)
 
-## ディレクトリ構成
+<p align="center">
+  <img src="docs/images/widgets.webp" width="598" alt="ホーム画面用の小さいウィジェットと横長のウィジェット。どちらも残り1.80 GBで、横長の方には更新時刻の9:41も表示">
+</p>
 
-```text
-IIJWidget/                  # アプリのエントリ、状態管理、SwiftUI 画面、App Intents
-  ViewModel/                # AppViewModel、AppLoadState、RefreshCoordinator
-  Views/Tabs/               # Home / Usage / Billing / Settings の機能別コンポーネント
-RemainingDataWidget/        # Provider、表示用変換、サイズ別 View、更新操作
-Shared/                     # API・モデル・ストレージ・更新方針・通知・タイムライン計算
-Tools/IIJFetcher/           # 実通信 CLI と共有ソースの SwiftPM テスト
-Tools/validate.sh           # リンク整合性・ユニット／構造テスト・ビルドの一括実行
-Tests/                      # 共有ソースリンクとチャート復帰処理の構造テスト
-IIJWidget.xcodeproj/        # MioWIdget / RemainingDataWidget ターゲットと共有スキーム
-docs/                       # 構成・責務・API の資料
-.github/workflows/          # PR / main 更新の Discord 通知
-```
+この例では、10 GBのうち1.80 GBが残っています。画面の数値や電話番号はすべてサンプルです。
 
-責務の境界、更新の流れ、変更時に守る条件は [プロジェクト構造](docs/PROJECT-STRUCTURE.md) にまとめています。
+[App Store版 1.3.0](https://apps.apple.com/jp/app/miowidget/id6758489056)の使い方を紹介します。ウィジェットに表示する回線を選べるのは[開発版](#開発版での回線の選び方)です。
 
-## 動作要件
+## 初回のログイン
 
-- iOS / iPadOS 17 以降の実機またはシミュレータ。
-- iOS SDK と Swift 6.2 以降を備えた Xcode。`Tools/IIJFetcher/Package.swift` は `swift-tools-version: 6.2` を指定しています。
-- CLI パッケージの対象は macOS 13 以降です。開発用 Mac の必要 OS は、利用する Xcode の対応条件に従ってください。このリポジトリに独立した macOS アプリターゲットはありません。
-- 実データを取得する場合は IIJmio の mioID（または登録メールアドレス）とパスワード。
-- App Group と Keychain Sharing の設定。
+1. MioWidgetを開き、「ご利用前のご確認」を読んで「同意して次へ」をタップします。
+2. 「ログイン設定」の上の欄にIIJmioのmioIDか登録メールアドレスを、下の欄にパスワードを入力します。
+3. 「保存して利用開始」をタップします。ログインすると「ホーム」に回線ごとの残量が表示されます。
 
-## セットアップ手順
+<details>
+<summary>ログイン画面を見る</summary>
 
-1. リポジトリを取得します。
-   ```bash
-   git clone https://github.com/yyyywaiwai/IIJWidget.git
-   cd IIJWidget
-   ```
-2. Xcode で `IIJWidget.xcodeproj` を開き、`MioWIdget` と `RemainingDataWidget` の署名設定を確認します。`Shared/AppGroup.swift` の App Group ID と両ターゲットの entitlements を一致させ、App Group / Keychain Sharing を有効にしてください。
-3. スキーム `MioWIdget` でビルドして起動し、オンボーディングで資格情報を保存します。右上の「最新取得」または各タブの引っ張って更新で GAPI を取得できます。
-4. Home／Lock 画面にウィジェットを追加します。手動更新ボタンはホーム画面用です。ロック画面のウィジェットはアプリを開きます。
-5. CLI で実通信を確認する場合は、次を実行します。
-   ```bash
-   swift run --package-path Tools/IIJFetcher IIJFetcher
-   # プロンプトなしで ID、パスワードを各1行ずつ入力（端末では非表示）
-   ```
-   GAPI と30日表の取得・回線照合・マージを検証します。資格情報をコマンド引数へ渡さないでください。詳細は [IIJFetcher README](Tools/IIJFetcher/README.md) を参照してください。
+<img src="docs/images/login.webp" width="290" alt="ログイン設定。上からmioIDまたはメールアドレス、パスワードの入力欄、画面下に「保存して利用開始」ボタン">
 
-## データ管理
+</details>
 
-- 残量は GAPI の数値、回線識別は `lineServiceCode` を使用し、同一契約の複数 SIM を区別します。
-- 利用量は GB / MB の数値として保存し、表示文字列と日付 ID はモデルから導出します。日付は統一表記に正規化します。
-- `/usageFee` の請求詳細を `AggregatePayload.billDetails` に保持し、キャッシュにある明細の再取得を省きます。
-- キャッシュキーは `gapi.payload.v2` / `gapi.widget.snapshot.v2` です。旧形式キャッシュの読み込み・変換はせず、再取得します。
-- ウィジェットの通常更新では、条件が合えば同日の月次・契約・請求情報を再利用し、残量・当日利用量だけを取得します。日付・回線構成の変更、強制更新、有効な月間通知しきい値がある場合は全体取得へ切り替えます。この方針は `PayloadRefreshPolicy` にまとめています。
-- 30日表は `thirtyDayUsage` に分離保存します。通常更新では現存する回線の履歴だけを保持し、`DailyUsageMerger` が GAPI 優先で表示用に統合します。残量差分から当日利用量を推定しません。
-- アプリの更新要求は `RefreshCoordinator` が調整します。同じ目的の更新が実行中なら合流し、別の目的の更新は必要に応じて順番に実行します。ログアウト時に進行中の処理と待機中の処理を無効化し、旧セッションの結果が画面へ戻るのを防ぎます。
+ログイン情報は端末のキーチェーンに保存されます。削除するには、MioWidgetの「設定」で「ログアウト」を選んでください。
 
-## 使いすぎ通知とショートカット
+データの更新時に、IIJmioからログイン通知メールが届くことがあります。
 
-設定の「使いすぎアラート」を有効にし、日次／月次の正のしきい値（MB）を入力して通知を許可してください。
-アプリ・ホーム画面ウィジェットの手動更新、ウィジェットの自動更新、ショートカットによるGAPI更新の成功時に、
-当日／当月の取得済み高速・低速使用量の合計を回線ごとに判定します。30日表の取得だけでは通知しません。
+## iPhoneにウィジェットを追加する
 
-- ショートカットアプリのMioWidgetに **「データを更新して使いすぎを確認」** を追加できます。アプリを開かずに更新し、ウィジェットも再読み込みします。先にアプリでログインと通知許可を済ませてください。
-- **「データを取得」** は最新データをJSONテキストで返します。後続の「入力から辞書を取得」で、`top.serviceInfoList`（残量・容量はGB）、`dailyUsage`（MB）、`monthlyUsage`（GB）、`bill`などを利用できます。取得日時はISO 8601形式です。更新・ウィジェット再読み込み・使いすぎ通知も実行します。通知未許可でもデータは取得できます。
-- 取得結果には電話番号・契約・請求情報を含むため、「データを取得」は端末の認証を必要とします。パスワードや認証トークンは含みません。出力を外部送信するショートカットの共有先には注意してください。`thirtyDayUsage`は既存キャッシュがある場合だけ含まれ、このアクションでは再取得しません。
-- iOSのローカル通知を使用し、Firebase・APNsサーバーや資格情報の外部保存は追加しません。
-- 通知はアカウント・回線ごとに日次／月次それぞれ1回。日本時間で期間を区切り、通知済み記録をApp Groupで共有します。しきい値変更やOFF→ONでは同じ期間の通知を繰り返しません。
-- 月間しきい値が有効な場合、ウィジェット更新でも月次データを取得するため、通常よりAPIリクエストが増えます。欠測・古い期間・モックデータは通知対象外です。
-- 通知が拒否されている場合もグラフの警告表示は有効です。設定画面からiOSの通知設定を開けます。通知登録の失敗は更新履歴に残し、データ更新自体は成功として扱います。
-- 常時監視ではありません。ウィジェット更新やショートカット実行がない間は検知せず、通知の表示時刻は集中モードなどの設定にも左右されます。
+### ホーム画面
 
-## ビルドと検証
+1. ホーム画面の何もないところを長押しします。
+2. 左上の「編集」から「ウィジェットを追加」を選びます。「＋」が表示されている場合は「＋」をタップします。
+3. 「MioWidget」を検索してタップし、左右にスワイプしてサイズを選びます。
+4. 「ウィジェットを追加」をタップし、置きたい場所に移動して「完了」をタップします。
 
-リポジトリのルートで実行します。
+小さいウィジェットは残量のみ、横長は残量に加えてプラン名と更新時刻も表示します。どちらも右上の矢印をタップすると、アプリを開かずに更新できます。
 
-```bash
-Tools/validate.sh          # Debug が既定
-Tools/validate.sh Debug
-Tools/validate.sh Release
-```
+### ロック画面
 
-スクリプトは次を順に実行し、失敗した時点で終了します。
+1. ロック画面を長押しして「カスタマイズ」をタップします。
+2. ロック画面の「ウィジェットを追加」からMioWidgetを選びます。
+3. 表示したいウィジェットを選び、一覧を閉じて「完了」をタップします。
 
-1. `Tests/test_shared_source_links.py`：CLI が本番ソースを相対リンクで参照していることを確認。
-2. `swift test --package-path Tools/IIJFetcher`：モデル、変換、HTTP モック、更新制御、通知・ウィジェット計算などのテスト。
-3. `Tests/test_usage_chart_lifecycle.py`：タブ復帰時に棒グラフのアニメーションが再開する構造を確認。
-4. `git diff --check`：差分の空白エラーを確認。
-5. `xcodebuild -scheme MioWIdget -configuration Debug` または `Release`：アプリとウィジェットをビルド。詳細出力は `build.log` に保存。
+追加したウィジェットをタップするとアプリが開きます。
 
-個別に実行する場合は次のコマンドを使います。
+[Appleの図解でウィジェットの追加方法を見る](https://support.apple.com/ja-jp/118610)
 
-```bash
-swift test --package-path Tools/IIJFetcher
-python3 Tests/test_shared_source_links.py
-python3 Tests/test_usage_chart_lifecycle.py
-xcodebuild -scheme MioWIdget -configuration Debug > build.log 2>&1
-xcodebuild -scheme MioWIdget -configuration Release > build.log 2>&1
-```
+## 通信量と請求明細を見る
 
-シミュレータを指定する場合は、先に利用可能な destination を確認します。端末名や OS バージョンを固定して想定しないでください。
+<p align="center">
+  <a href="docs/images/home.webp"><img src="docs/images/home.webp" width="31%" alt="ホーム。10 GBのプランで残り1.80 GB。下に月別の通信量グラフ"></a>
+  <a href="docs/images/usage.webp"><img src="docs/images/usage.webp" width="31%" alt="利用量。低速通信の表示をオンにしたときの、日ごとの高速通信と低速通信の内訳"></a>
+  <a href="docs/images/billing.webp"><img src="docs/images/billing.webp" width="31%" alt="請求。最新の請求額1,404円と「詳細を見る」ボタン、その下に過去の請求一覧"></a>
+</p>
 
-```bash
-xcodebuild -scheme MioWIdget -showdestinations
-# 表示されたシミュレータの ID を指定
-xcodebuild -scheme MioWIdget -configuration Debug \
-  -destination 'platform=iOS Simulator,id=SIMULATOR_ID' build
-```
-
-### 検証結果の区別
-
-| 検証 | 確認できる範囲 | 別途確認する範囲 |
-| --- | --- | --- |
-| SwiftPM テスト | 匿名化データによる計算、変換、更新制御、HTTP モック応答 | 現在の IIJmio API、実アカウントの認証 |
-| 構造テスト | 本番ソースとのリンク、チャート復帰処理の存在 | 実際の描画やアニメーション |
-| Xcode ビルド | アプリ／拡張のコンパイルと構成 | インストール、画面表示、通知配信 |
-| モック UI | `MockPayloadProvider` の固定データによる各タブ、明細、設定、タブ復帰 | GAPI 実通信、実アカウントの値、使いすぎ通知 |
-| 実機・実アカウント | ログイン、実データ取得、App Group / Keychain 共有、Widget 操作、通知・ショートカット | 他端末・他アカウント・将来の実行時刻 |
-
-モック UI は `Shared/MockPayloadProvider.swift` の `credentials` で起動できます。モック更新は実通信と通知判定を行いません。既存アカウントの保存状態に影響するため、検証用シミュレータや専用の環境で利用してください。
-
-UI 変更時はホーム→別タブ→ホームの復帰、日別／月別、請求明細の月切替、設定の保存・復帰を確認してください。実機でのウィジェットや通知は、ビルド成功・モック表示・純粋ロジックのテスト成功とは分けて記録します。
-
-## GitHub Actions と配布
-
-現在リポジトリにあるワークフローは **Discord 通知のみ**です。ファイル名には以前の配布経路名が残っています。
-
-| ファイル | 実際の処理 |
+| 見たいもの | 操作 |
 | --- | --- |
-| `.github/workflows/pr-firebase-distribution.yml` | `main` 向け PR の作成／更新など、または手動実行を Discord に通知。ドラフト PR は除外 |
-| `.github/workflows/release-testflight.yml` | `main` への push、または手動実行を Discord に通知 |
+| 通信量の変化 | 「ホーム」で「月別」と「日別」を切り替えます。グラフの棒をタップすると、その月や日の通信量がわかります。 |
+| 高速通信と低速通信の内訳 | 「設定」で「低速通信の通信量を表示」をオンにして「利用量」を開きます。稲妻が高速通信、カメが低速通信です。 |
+| 基本料金や通話料 | 「請求」で「詳細を見る」をタップします。過去の明細を見るには、「直近の請求金額」から月を選びます。 |
 
-これらは Xcode ビルド、ユニットテスト、Firebase App Distribution へのアップロード、TestFlight への送信を実行しません。検証は `Tools/validate.sh` などで別途実行し、配布は署名・アーカイブ・アップロードの手順を個別に管理してください。
+<details>
+<summary>請求明細の例を見る</summary>
 
-現在の通知処理で設定する Secret は `DISCORD_WEBHOOK_URL` です。GitHub API 参照には Actions の `GITHUB_TOKEN` を使用します。App Store Connect / Firebase の配布用 Secret をこの通知ワークフローのために登録する必要はありません。
+<img src="docs/images/detail.webp" width="290" alt="8月の請求明細。基本料金、通話・通信料、その他の料金の内訳。右上のカレンダーで月を変更">
 
-アプリ本体・ウィジェットは Firebase SDK を利用していないため、`GoogleService-Info.plist` は不要です。
+</details>
 
-## 開発メモ
+## 使いすぎの通知を受け取る
 
-- API のエンドポイントやペイロードを変更したら、[API 資料](docs/iij_endpoints.md)、共有モデル・変換処理、CLI とテストを同時に更新します。
-- HTTP 処理は `GAPIHTTPClient`、レスポンス型は `GAPIResponseModels`、画面用モデルへの変換は `MyIIJmioPayloadMapper`、認証とエンドポイントの組み立ては `MyIIJmioAPIClient` が担います。
-- `WidgetSnapshot`、`AppGroup.snapshot`、`WidgetSnapshot+Payload`、`WidgetTimelineSchedule` はモデル・保存・変換・時間計算を分担します。WidgetKit に依存しない計算は SwiftPM から検証します。
-- `Tools/IIJFetcher/Sources/IIJFetcher` に共有コードのコピーを追加しないでください。`Shared/` または対象の本番ファイルへの相対シンボリックリンクを追加します。
-- `DataUsageParser` は30日表の HTML 専用です。GAPI の通常取得へ HTML 取得フォールバックを追加しないでください。
+1日の通信量が500 MBを超えたときに通知を受け取る設定例です。
 
-## セキュリティ上の注意
+1. MioWidgetの「設定」で「使いすぎアラートを有効にする」をオンにします。
+2. 通知の許可を求められたら「許可」をタップします。
+3. 「当日に」の欄に「500」と入力します。月ごとに通知を受け取りたい場合は、「今月に」の欄に通信量をMB単位で入力します。
 
-- 資格情報・API トークン・個人の実レスポンスをリポジトリへ含めないでください。`.gitignore` は保護の補助であり、コミット前に差分を確認します。
-- アプリのデバッグ画面・レスポンスキャッシュ・「データを取得」の出力には電話番号や請求情報などが含まれます。スクリーンショットやログの共有時は内容を確認してください。CLI は資格情報を標準入力で受け取り、トークンや実レスポンスを永続化しません。
-- 非公開 API のため、IIJmio 側の仕様変更で動作が変わる可能性があります。テスト成功だけで実サービスとの互換性を判断しないでください。
+<details>
+<summary>1日500 MB、1か月8,000 MBに設定した例を見る</summary>
 
-## ライセンス
+<img src="docs/images/settings.webp" width="290" alt="使いすぎアラートの設定。「今月に」が8,000 MB、「当日に」が500 MB。その下に「通知を許可する」ボタン">
 
-© 2025 yyyywaiwai. 本プロジェクトは [MIT License](./LICENSE) の下で提供されます。
+</details>
+
+MioWidgetは**データの更新時**に、取得できた高速通信と低速通信の量を回線ごとに合計し、設定した量を超えていれば通知します。1回線あたりの通知は、日別なら1日1回、月別なら月に1回までです。通知を許可しなくても、グラフと一覧に警告が表示されます。
+
+## よくある質問
+
+### 残量が変わらないときは？
+
+アプリの「ホーム」を下に引っ張るか、右上の矢印をタップして更新してください。ウィジェットの自動更新は前回の更新から約30分後が目安ですが、実際の時刻はiOSが決めます。更新に失敗したときは前回の値が残ります。
+
+### アプリを開かずに更新するには？
+
+「ショートカット」アプリでMioWidgetを検索し、「データを更新して使いすぎを確認」を追加します。実行するとウィジェットも更新されます。
+
+「データを取得」を選ぶと、残量などをショートカットの次の操作で使えます。この操作には端末の認証が必要です。結果には電話番号や契約・請求情報も含まれるので、共有先を確認してください。
+
+### 複数の回線があるとき、どの回線が表示されますか？
+
+App Store版 1.3.0のウィジェットには、「登録回線一覧」の一番上の回線が表示されます。ほかの回線の残量はアプリの「ホーム」で確認できます。
+
+## 開発版での回線の選び方
+
+ウィジェットごとに回線や表示内容を選ぶ機能と、大きいサイズのウィジェットは、App Store版 1.3.0にはありません。
+
+<img src="docs/images/widgets-preview.webp" width="788" alt="開発版の表示例。左は4回線の残量と今日の使用量、右上は2回線の日別使用量、右下は月別使用量と契約全体の請求額">
+
+複数の回線がある場合、アプリの「ホーム」で「登録回線」の横にある「全回線」をタップし、見たい回線を選びます。残量とグラフがその回線に切り替わります。
+
+次にアプリを開いたときも、選んだ回線のままです。合計のグラフを見るには「全回線」に戻します。
+
+ホーム画面のウィジェットはアプリとは別に設定できます。ウィジェットを長押しして「ウィジェットを編集」を開きます。
+
+1. 「表示データ」で「残量と今日の使用量」「日別使用量（7日間）」「月別使用量（5か月）」「請求額（契約全体）」から選びます。
+2. 「表示回線」で見たい回線を選びます。請求額は契約全体の合計なので、回線の選択はありません。
+
+回線は選んだ順に表示されます。何も選ばなければ登録順です。小さいウィジェットとロック画面には1回線、横長には最大2回線、大きいウィジェットには最大4回線を表示できます。
+
+「今日」は日本時間の午前0時からの通信量です。「—」はまだデータを取得できていないことを表し、通信量がゼロのときは「0 MB」と表示されます。
+
+## 不具合を報告する
+
+IIJmio側の仕様が変わると、データを取得できなくなることがあります。不具合は[GitHubのIssues](https://github.com/yyyywaiwai/IIJWidget/issues)にお知らせください。スクリーンショットを添える場合は、電話番号や請求情報が写っていないか確認してください。
+
+[開発・ビルド手順](docs/DEVELOPMENT.md) · [プロジェクト構造](docs/PROJECT-STRUCTURE.md) · [MITライセンス](LICENSE)
