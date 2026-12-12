@@ -4,6 +4,7 @@ struct SettingsTab: View {
     @Bindable var viewModel: AppViewModel
     @Binding var hasCompletedOnboarding: Bool
     let presentOnboarding: () -> Void
+    @FocusState private var focusedThreshold: UsageAlertSettingsSection.Period?
 
     var body: some View {
         Form {
@@ -14,7 +15,7 @@ struct SettingsTab: View {
                                   systemImage: "lock.fill", tint: .teal)
                 }
             }
-            UsageAlertSettingsSection(settings: $viewModel.usageAlertSettings)
+            UsageAlertSettingsSection(settings: $viewModel.usageAlertSettings, focusedField: $focusedThreshold)
             project
             debugTools
             SettingsLogoutSection {
@@ -27,6 +28,15 @@ struct SettingsTab: View {
         .tint(.accentColor)
         .scrollContentBackground(.hidden)
         .background(DashboardBackground())
+        // Section に付けると行ごとに「完了」が表示されるため、Form にまとめる。
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if focusedThreshold != nil {
+                    Spacer()
+                    Button("完了") { focusedThreshold = nil }
+                }
+            }
+        }
     }
 
     private var displaySettings: some View {

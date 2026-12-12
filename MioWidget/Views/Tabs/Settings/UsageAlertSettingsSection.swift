@@ -2,14 +2,15 @@ import SwiftUI
 import UserNotifications
 
 struct UsageAlertSettingsSection: View {
+    enum Period { case monthly, daily }
+
     @Binding var settings: UsageAlertSettings
+    @FocusState.Binding var focusedField: Period?
     @State private var status: UNAuthorizationStatus?
     @State private var request = Request.idle
     @State private var showsHelp = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @FocusState private var focusedField: Period?
-    private enum Period { case monthly, daily }
     private enum Request { case idle, requesting, failed }
 
     var body: some View {
@@ -41,14 +42,6 @@ struct UsageAlertSettingsSection: View {
         } footer: {
             if settings.isEnabled {
                 Text("設定値を超えると、次の更新時に回線ごとに月1回・日1回まで通知します。自動更新の時刻は iOS が決めます。")
-            }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                if focusedField != nil {
-                    Spacer()
-                    Button("完了") { focusedField = nil }
-                }
             }
         }
         .onChange(of: settings.isEnabled) { _, enabled in
