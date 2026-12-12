@@ -63,8 +63,7 @@ struct BillDetailContentView: View {
             }
         }
         .padding().frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface(cornerRadius: AppRadius.md, material: tax ? .ultraThinMaterial : .regularMaterial,
-                     elevation: tax ? .flat : .raised)
+        .cardSurface(cornerRadius: AppRadius.md, elevation: tax ? .flat : .raised)
     }
 
     private func row<Label: View, Amounts: View>(

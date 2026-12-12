@@ -1,22 +1,32 @@
 import SwiftUI
 
-struct DashboardCard<Content: View>: View {
+struct DashboardCard: ViewModifier {
     let title: String
-    var subtitle: String? = nil
-    @ViewBuilder let content: () -> Content
+    let subtitle: String
+    var compact = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                Text(title).font(.system(.headline, design: .rounded, weight: .bold))
-                    .foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
-                if let subtitle {
-                    Text(subtitle).font(.system(.caption, design: .rounded)).foregroundStyle(.secondary)
-                }
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: compact ? AppSpacing.sm : AppSpacing.lg) {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) { headings }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) { headings }
             }
-            content()
+            content
         }
-        .padding(AppSpacing.xl).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(compact ? AppSpacing.md : AppSpacing.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
+    }
+
+    @ViewBuilder private var headings: some View {
+        Text(title)
+            .font(.headline.bold())
+            .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        if !subtitle.isEmpty {
+            Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 }

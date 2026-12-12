@@ -1,34 +1,33 @@
 import SwiftUI
 
 struct UsageChartSwitcher: View {
+    enum Arrangement { case picker, stacked, sideBySide }
+
     let monthly: [MonthlyUsageService]
     let daily: [DailyUsageService]
     let accentColors: AccentColorSettings
     let alerts: UsageAlertSettings
     @Binding var selection: UsageChartDefault
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var wide = false
+    let compact: Bool
+    let arrangement: Arrangement
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if sizeClass == .regular {
-            let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: AppSpacing.lg))
-                              : AnyLayout(VStackLayout(spacing: AppSpacing.lg))
+        if arrangement != .picker {
+            let layout = arrangement == .sideBySide
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: AppSpacing.lg))
+                : AnyLayout(VStackLayout(spacing: AppSpacing.lg))
             layout {
                 ForEach(UsageChartDefault.allCases, id: \.self) { card($0) }
             }
             .frame(maxWidth: .infinity)
-            .onGeometryChange(for: Bool.self, of: { $0.size.width > 900 }) { wide = $0 }
         } else {
-            VStack(spacing: AppSpacing.lg) {
+            VStack(spacing: compact ? AppSpacing.sm : AppSpacing.lg) {
                 UsagePeriodSelector(selection: $selection, accentColors: accentColors)
-                ZStack {
-                    card(selection).id(selection)
-                        .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .move(edge: selection == .monthly ? .leading : .trailing)),
-                            removal: .opacity.combined(with: .move(edge: selection == .monthly ? .trailing : .leading))))
-                }
-                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: selection)
+                card(selection).id(selection)
+                    .transition(.opacity)
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: selection)
         }
     }
 
@@ -36,10 +35,12 @@ struct UsageChartSwitcher: View {
         switch period {
         case .monthly:
             UsageChartCard(period: period, services: monthly, points: monthlyChartPoints,
-                           accentColors: accentColors, alerts: alerts)
+                           accentColors: accentColors, warningIDs: period.warningIDs(in: monthly, settings: alerts),
+                           compact: compact)
         case .daily:
             UsageChartCard(period: period, services: daily, points: dailyChartPoints,
-                           accentColors: accentColors, alerts: alerts)
+                           accentColors: accentColors, warningIDs: period.warningIDs(in: daily, settings: alerts),
+                           compact: compact)
         }
     }
 }

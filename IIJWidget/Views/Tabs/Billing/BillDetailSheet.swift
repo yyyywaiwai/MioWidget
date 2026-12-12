@@ -12,6 +12,7 @@ struct BillDetailSheet: View {
                 // 月ごとに状態と読み込みタスクを分離し、遅れた応答で別月の明細を上書きしない。
                 .id(selected.id)
                 .navigationTitle("\(selected.formattedMonth)の明細")
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("閉じる") { dismiss() }
@@ -43,7 +44,7 @@ private struct BillDetailPage: View {
 
     var body: some View {
         ZStack {
-            Color(.systemGroupedBackground).ignoresSafeArea()
+            DashboardBackground()
             switch result {
             case .none: BillDetailLoadingView()
             case .success(let detail): BillDetailContentView(detail: detail)

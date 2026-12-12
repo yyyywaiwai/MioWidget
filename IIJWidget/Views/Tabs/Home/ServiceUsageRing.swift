@@ -1,37 +1,37 @@
 import SwiftUI
 
 struct ServiceUsageRing: View {
-    let remainingGB, totalCapacityGB, ratio: Double
+    let ratio: Double
     let colors: [Color]
-    let size: CGFloat
-    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .title2) private var diameter: CGFloat = 92
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let width = size * 0.12
-        let percent = Int((ratio * 100).rounded())
-        let amount = String(format: "%.2fギガバイト、全%.0fギガバイト中", remainingGB, totalCapacityGB)
+        let size = min(diameter, 156)
+        let width = size * 0.105
+        let percent = ratio.formatted(.percent.precision(.fractionLength(0)))
         ZStack {
-            Circle().stroke(Color.primary.opacity(scheme == .dark ? 0.12 : 0.06), lineWidth: width)
+            Circle().strokeBorder(.quaternary, lineWidth: width)
             if ratio > 0 {
-                Circle().trim(from: 0, to: ratio)
-                    .stroke(AngularGradient(colors: colors + [colors.first ?? .blue], center: .center),
+                Circle().inset(by: width / 2).trim(from: 0, to: min(ratio, 1))
+                    .stroke(AngularGradient(colors: colors, center: .center,
+                                            startAngle: .zero, endAngle: .degrees(min(ratio, 1) * 360)),
                             style: StrokeStyle(lineWidth: width, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.85), value: ratio)
+                    .animation(reduceMotion ? nil : .snappy, value: ratio)
             }
-            VStack(spacing: 2) {
-                Text("\(remainingGB, specifier: "%.1f")")
-                    .font(.system(size: size * 0.22, weight: .bold, design: .rounded))
-                    .monospacedDigit().contentTransition(.numericText(value: remainingGB))
-                Text("GB")
-                    .font(.system(size: width, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                Text("残り").font(.caption).foregroundStyle(.secondary)
+                Text(percent)
+                    .font(.system(.title3, design: .rounded, weight: .bold))
+                    .monospacedDigit().contentTransition(.numericText(value: ratio))
             }
+            .lineLimit(1).minimumScaleFactor(0.55)
+            .frame(width: size * 0.68, height: size * 0.62)
         }
         .frame(width: size, height: size)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("データ残量")
-        .accessibilityValue("\(amount) 残り\(percent)パーセント")
+        .accessibilityLabel("残量の割合")
+        .accessibilityValue(Text(percent))
     }
 }

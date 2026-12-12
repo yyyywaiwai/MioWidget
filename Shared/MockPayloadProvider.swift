@@ -11,12 +11,14 @@ extension Credentials {
 enum MockPayloadProvider {
     static let credentials = Credentials(mioId: "iiyokoiyo@example.com", password: "810")
 
-    static func aggregatePayload() -> AggregatePayload {
-        let id = "hdu92847356", phone = "070-5283-7491"
-        let line = TrafficSummary.ServiceInfo(id: id, serviceCode: "hdc92847349", groupServiceCode: nil,
-                                             totalCapacity: 10, remainingDataGB: 1.8, planName: "ギガプラン", phoneNo: phone)
-        let status = ServiceStatusResponse.ServiceStatus(id: id, simInfoList: [.init(simType: "SIM", status: "利用中")],
-                                                        serviceCodePrefix: "hdc", planCode: "CN1000", status: "利用中")
+    static func aggregatePayload(now: Date = Date()) -> AggregatePayload {
+        // 同名のプランを含め、回線の切替と残量の警告色を確認できるようにする。
+        let lines: [(id: String, phone: String, capacity: Int, remaining: Double, dayOffset: Int)] = [
+            ("hdu92847356", "070-5283-7491", 10, 1.8, 0),
+            ("hdu92847357", "070-0000-0284", 25, 14.42, 1),
+            ("hdu92847358", "080-0000-3165", 35, 7.14, 10),
+            ("hdu92847359", "090-0000-8032", 55, 34.8, 18)
+        ]
         let bills = [("111015580113", 1404), ("111005999429", 1404), ("110996481070", 904),
                      ("110987036127", 904), ("110977637436", 904), ("110968293003", 903),
                      ("110959041819", 903), ("110949886453", 1349), ("110939799284", 4353)]
@@ -29,27 +31,45 @@ enum MockPayloadProvider {
             (7.71, 0.01), (10.58, 0.07), (27.86, 0), (20.2, 0), (12.03, 0), (16.04, 0),
             (11.51, 0), (19.45, 0), (8.81, 0.01), (6.04, 0.18), nil, nil
         ]
-        let monthly = months.enumerated().map { index, pair in
-            MonthlyUsageEntry(monthLabel: "2025年\(12 - index)月", highSpeedGB: pair?.0, lowSpeedGB: pair?.1,
-                              note: pair == nil ? "データ利用はありません" : nil, hasData: pair != nil)
-        }
         let days: [(Double, Double?)] = [
             (674, nil), (0, 0), (143, 0), (399, 0), (277, 0), (645, 0), (164, 0), (462, 0),
             (305, 0), (486, 0), (1132, 0), (237, 0), (319, 0), (125, 0), (410, 0), (389, 0),
             (1130, 0), (610, 0), (292, 1), (0, 36), (0, 22), (0, 0), (0, 0), (282, 6),
             (371, 0), (77, 0), (78, 0), (228, 0), (195, 0), (455, 0), (663, 0)
         ]
-        let daily = days.enumerated().map { index, pair in
-            let date = index < 19 ? "2025年12月\(19 - index)日" : "2025年11月\(49 - index)日"
-            return DailyUsageEntry(dateLabel: date, highSpeedMB: pair.0, lowSpeedMB: pair.1, note: nil, hasData: true)
+        let calendar = UsageDateLabel.calendar
+        func label(_ component: Calendar.Component, _ index: Int) -> String {
+            let date = calendar.date(byAdding: component, value: -index, to: now) ?? now
+            let month = "\(calendar.component(.year, from: date))年\(calendar.component(.month, from: date))月"
+            return component == .month ? month : month + "\(calendar.component(.day, from: date))日"
         }
-        return AggregatePayload(
-            fetchedAt: Date(), top: .init(serviceInfoList: [line]), bill: bill, serviceStatus: .init(serviceInfoList: [status]),
-            monthlyUsage: [.init(lineID: id, titlePrimary: phone,
-                                 titleDetail: "（音声・タイプA） / hdc92847349 （ / 10ギガプラン） / 8981300012345678901", entries: monthly)],
-            dailyUsage: [.init(lineID: id, titlePrimary: phone,
-                               titleDetail: "（音声・タイプA） / hdc92847349（10ギガプラン）8981300012345678901", entries: daily)]
-        )
+
+        var services: [TrafficSummary.ServiceInfo] = []
+        var statuses: [ServiceStatusResponse.ServiceStatus] = []
+        var monthly: [MonthlyUsageService] = []
+        var daily: [DailyUsageService] = []
+        for (offset, line) in lines.enumerated() {
+            let code = "hdc\(92847349 + offset)"
+            let detail = "（音声・タイプA） / \(code)（\(line.capacity)ギガプラン）"
+            services.append(.init(id: line.id, serviceCode: code, groupServiceCode: nil, totalCapacity: Double(line.capacity),
+                                  remainingDataGB: line.remaining, planName: "ギガプラン", phoneNo: line.phone))
+            statuses.append(.init(id: line.id, simInfoList: [.init(simType: "SIM", status: "利用中")],
+                                  serviceCodePrefix: "hdc", planCode: "CN\(line.capacity * 100)", status: "利用中"))
+            let monthEntries = months.indices.map { index in
+                let pair = months[(index + offset) % months.count]
+                return MonthlyUsageEntry(monthLabel: label(.month, index), highSpeedGB: pair?.0, lowSpeedGB: pair?.1,
+                                         note: pair == nil ? "データ利用はありません" : nil, hasData: pair != nil)
+            }
+            let dayEntries = days.indices.map { index in
+                let pair = days[(index + line.dayOffset) % days.count]
+                return DailyUsageEntry(dateLabel: label(.day, index), highSpeedMB: pair.0, lowSpeedMB: pair.1,
+                                       note: nil, hasData: true)
+            }
+            monthly.append(.init(lineID: line.id, titlePrimary: line.phone, titleDetail: detail, entries: monthEntries))
+            daily.append(.init(lineID: line.id, titlePrimary: line.phone, titleDetail: detail, entries: dayEntries))
+        }
+        return AggregatePayload(fetchedAt: now, top: .init(serviceInfoList: services), bill: bill,
+                                serviceStatus: .init(serviceInfoList: statuses), monthlyUsage: monthly, dailyUsage: daily)
     }
 
     static func billDetail(for entry: BillSummaryResponse.BillEntry) -> BillDetailResponse? {

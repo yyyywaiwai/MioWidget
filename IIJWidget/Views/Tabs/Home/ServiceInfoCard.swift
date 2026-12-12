@@ -2,77 +2,55 @@ import SwiftUI
 
 struct ServiceInfoCard: View {
     let info: TrafficSummary.ServiceInfo
-    let latestBillAmount: String?
+    let lineNumber: Int
     let accentColors: AccentColorSettings
     let hidePhoneOnScreenshot: Bool
+    let compact: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .title) private var ringSize: CGFloat = 120
-
-    private var ratio: Double {
-        guard let remaining = info.remainingDataGB, let total = info.totalCapacity, total > 0 else { return 0 }
-        return min(max(remaining / total, 0), 1)
-    }
 
     var body: some View {
-        let vertical = dynamicTypeSize.isAccessibilitySize
-        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.lg))
-                              : AnyLayout(HStackLayout(spacing: AppSpacing.xl))
-        let colors = accentColors.widgetRingColors(for: ratio)
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.lg))
+                             : AnyLayout(HStackLayout(spacing: AppSpacing.md))
         layout {
-            details(colors: colors)
-            if !vertical { Spacer(minLength: AppSpacing.md) }
+            VStack(alignment: .leading, spacing: compact ? AppSpacing.xs : AppSpacing.sm) {
+                ServiceLineHeader(number: lineNumber, phone: info.phoneNo, hidePhoneOnScreenshot: hidePhoneOnScreenshot,
+                                  colors: accentColors.monthlyChart.chartGradient)
+                remaining
+                Text(info.planSummary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let remaining = info.remainingDataGB, let total = info.totalCapacity, total > 0 {
-                ServiceUsageRing(remainingGB: remaining, totalCapacityGB: total, ratio: ratio,
-                                 colors: colors, size: min(ringSize, 176))
+                let ratio = max(0, remaining / total)
+                ServiceUsageRing(ratio: ratio, colors: accentColors.widgetRingColors(for: ratio))
             }
         }
-        .padding(AppSpacing.xl)
+        .padding(.horizontal, compact ? AppSpacing.md : AppSpacing.xl)
+        .padding(.vertical, compact ? AppSpacing.sm : AppSpacing.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
     }
 
-    private func details(colors: [Color]) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm + 2) {
-            Text(info.displayPlanName).font(.system(.headline, design: .rounded, weight: .bold))
-                .serviceIcon("simcard.fill", size: 14, color: LinearGradient(diagonal: colors), heading: true)
-            VStack(alignment: .leading, spacing: AppSpacing.xs + 2) {
-                ScreenshotProtectedText(text: info.phoneLabel, foregroundStyle: .secondary, isProtected: hidePhoneOnScreenshot)
-                    .serviceIcon("phone.fill")
-                if let total = info.totalCapacity {
-                    Text("プラン容量 \(total, specifier: "%.0f")GB").font(.system(.caption, design: .rounded))
-                        .foregroundStyle(.secondary).serviceIcon("externaldrive.fill")
+    @ViewBuilder private var remaining: some View {
+        if let value = info.remainingDataGB {
+            let amount = value.formatted(.number.precision(.fractionLength(2)))
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
+                if (info.totalCapacity ?? 0) <= 0 {
+                    Text("残り").font(.subheadline).foregroundStyle(.secondary)
                 }
+                Text(amount)
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .contentTransition(.numericText(value: value))
+                Text("GB").font(.system(.headline, design: .rounded)).foregroundStyle(.secondary)
             }
-            if let remaining = info.remainingDataGB {
-                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
-                    Text("\(remaining, specifier: "%.2f")")
-                        .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                        .contentTransition(.numericText(value: remaining))
-                    Text("GB").font(.system(.subheadline, design: .rounded, weight: .semibold)).foregroundStyle(.secondary)
-                    Text("残").font(.system(.caption, design: .rounded)).foregroundStyle(.secondary)
-                }
-                .monospacedDigit()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("データ残量")
-                .accessibilityValue("\(String(format: "%.2f", remaining))ギガバイト")
-            }
-            if let latestBillAmount {
-                Text(latestBillAmount).font(.system(.subheadline, design: .rounded, weight: .semibold))
-                    .serviceIcon("yensign.circle.fill", size: 12, color: accentColors.billingChart.previewSymbolColor)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("直近のご請求")
-            }
-        }
-    }
-}
-
-extension View {
-    func serviceIcon(_ symbol: String, size: CGFloat = 10, color: some ShapeStyle = .secondary,
-                     heading: Bool = false) -> some View {
-        HStack(spacing: heading ? AppSpacing.sm : AppSpacing.xs + 2) {
-            Image(systemName: symbol).font(.system(size: size, weight: heading ? .medium : .regular))
-                .foregroundStyle(color).accessibilityHidden(true)
-            self
+            .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("データ残量")
+            .accessibilityValue("\(amount)ギガバイト")
+        } else {
+            Text("残量未取得").font(.headline).foregroundStyle(.secondary)
         }
     }
 }

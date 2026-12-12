@@ -6,7 +6,9 @@ import WidgetKit
 final class AppViewModel {
     var input = Credentials(mioId: "", password: "")
     private(set) var state = AppLoadState.ready
-    private(set) var payload = AppGroup.payload.load()
+    private(set) var payload = AppGroup.payload.load() {
+        didSet { displayPreferences.reconcileHomeLine(with: payload?.top) }
+    }
     private(set) var hasStoredCredentials = false
     private var credentialFieldsHidden = false
     var accentColors = AccentColorSettings.load() {
@@ -27,7 +29,10 @@ final class AppViewModel {
     private let coordinator = RefreshCoordinator<RefreshLogEntry.Trigger>()
     private var lastAutomaticRefresh: Date?
 
-    init() { updateLogin() }
+    init() {
+        displayPreferences.reconcileHomeLine(with: payload?.top)
+        updateLogin()
+    }
 
     private var manualCredentials: Credentials? {
         var credentials = input

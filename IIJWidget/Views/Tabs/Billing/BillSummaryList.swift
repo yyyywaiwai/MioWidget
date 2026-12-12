@@ -2,46 +2,57 @@ import SwiftUI
 
 struct BillSummaryList: View {
     let bill: BillSummaryResponse
-    let accent: Color
     let onSelect: (BillSummaryResponse.BillEntry) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let entries = bill.billList.prefix(12)
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("直近の請求金額").font(.system(.headline, design: .rounded, weight: .bold))
+        VStack(alignment: .leading, spacing: 0) {
+            Text("請求履歴").font(.headline.bold())
                 .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, AppSpacing.sm)
             ForEach(entries) { entry in
-                VStack(alignment: .leading, spacing: AppSpacing.md) {
-                    Button { onSelect(entry) } label: { row(entry) }
-                        .buttonStyle(.plain).accessibilityHint("タップすると明細を開きます")
-                    if entry.id != entries.last?.id { Divider() }
-                }
+                Button { onSelect(entry) } label: { row(entry) }
+                    .buttonStyle(.plain).accessibilityHint("請求明細を開きます")
+                if entry.id != entries.last?.id { Divider() }
             }
         }
+        .padding([.horizontal, .top], AppSpacing.xl)
+        .padding(.bottom, AppSpacing.sm)
+        .cardSurface()
     }
 
     private func row(_ entry: BillSummaryResponse.BillEntry) -> some View {
         let unpaid = entry.isUnpaid == true
-        let amount = entry.formattedAmount
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.xs))
+            : AnyLayout(HStackLayout(spacing: AppSpacing.sm))
         return HStack(spacing: AppSpacing.md) {
-            Image(systemName: unpaid ? "exclamationmark.circle.fill" : "doc.text.fill")
-                .font(.system(size: 18, weight: .bold)).foregroundStyle(unpaid ? .red : accent)
-                .frame(width: 28, height: 28).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.formattedMonth).font(.system(.subheadline, design: .rounded, weight: .bold))
-                    .foregroundStyle(.primary)
-                Text(unpaid ? "未払い" : "お支払い完了")
-                    .font(.system(.caption2, design: .rounded, weight: unpaid ? .bold : .medium))
-                    .foregroundStyle(unpaid ? Color.red : Color.secondary)
+            if entry.isUnpaid == false {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.subheadline).foregroundStyle(.teal)
+                    .accessibilityHidden(true)
             }
-            Spacer(minLength: AppSpacing.sm)
-            Text(amount).font(.system(.body, design: .rounded, weight: .bold))
-                .monospacedDigit().foregroundStyle(unpaid ? Color.red : Color.primary)
-            Image(systemName: "chevron.right").font(.system(.caption2, weight: .bold))
-                .foregroundStyle(.secondary).accessibilityHidden(true)
+            layout {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    Text(entry.formattedMonth).font(.body)
+                    if unpaid {
+                        Label("未払い", systemImage: "exclamationmark.circle.fill")
+                            .font(.subheadline.bold()).foregroundStyle(.red)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(entry.formattedAmount)
+                    .font(.system(.body, design: .rounded, weight: .semibold))
+                    .monospacedDigit().foregroundStyle(unpaid ? Color.red : Color.primary)
+            }
+            Image(systemName: "chevron.forward")
+                .font(.footnote.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
-        .contentShape(Rectangle()).padding(.vertical, AppSpacing.sm)
-        .accessibilityElement(children: .ignore).accessibilityLabel(entry.formattedMonth)
-        .accessibilityValue(unpaid ? "\(amount)、未払い" : amount)
+        .padding(.vertical, AppSpacing.lg)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(entry.formattedMonth)
+        .accessibilityValue(entry.formattedAmount + (entry.isUnpaid.map { $0 ? "、未払い" : "、支払い済み" } ?? ""))
     }
 }

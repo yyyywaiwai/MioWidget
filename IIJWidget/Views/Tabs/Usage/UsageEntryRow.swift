@@ -3,53 +3,90 @@ import SwiftUI
 struct UsageEntryRow<Entry: UsageEntry>: View {
     let entry: Entry
     let showsLowSpeed: Bool
-    let warningColor: Color?
+    let maximum: Double
+    let palette: AccentPalette
+    let exceedsThreshold: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: AppSpacing.sm) {
-            Text(entry.id).font(.system(.callout, design: .rounded)).monospacedDigit()
-                .foregroundStyle(.secondary)
-            Spacer(minLength: AppSpacing.sm)
-            if entry.hasData {
-                if let warningColor {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(warningColor).accessibilityHidden(true)
-                }
-                if showsLowSpeed {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        speed("bolt.fill", entry.highSpeedText)
-                        speed("tortoise.fill", entry.lowSpeedText)
+        let amount = entry.displayedAmount(showsLowSpeed: showsLowSpeed)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: AppSpacing.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: AppSpacing.sm))
+
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            layout {
+                Text(entry.id)
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
+                    if exceedsThreshold {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(LinearGradient(diagonal: palette.chartGradient))
                     }
-                    .font(.system(.caption, design: .rounded, weight: .medium))
-                    .monospacedDigit().foregroundStyle(warningColor ?? .secondary)
-                } else {
-                    Text(entry.highSpeedText ?? "-")
-                        .font(.system(.title3, design: .rounded, weight: .bold))
-                        .monospacedDigit().foregroundStyle(warningColor ?? .primary)
+                    if let amount {
+                        Text(number(amount)).font(.system(.headline, design: .rounded))
+                        Text(entry.unit).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    } else {
+                        Text(entry.hasData ? "—" : entry.note ?? "データなし")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
-            } else if let note = entry.note {
-                Text(note).font(.system(.caption, design: .rounded)).foregroundStyle(.secondary)
+            }
+            if let amount {
+                comparisonBar(amount)
+                if showsLowSpeed {
+                    layout {
+                        Text("高速 \(volume(entry.highSpeed))")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("低速 \(volume(entry.lowSpeed))")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
             }
         }
-        .padding(.vertical, AppSpacing.sm + 2)
+        .monospacedDigit()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(entry.id)
         .accessibilityValue(accessibilityText)
     }
 
-    private func speed(_ symbol: String, _ text: String?) -> some View {
-        HStack(spacing: AppSpacing.xs) {
-            Image(systemName: symbol).font(.system(size: 9))
-            Text(text ?? "-")
-        }
+    private func comparisonBar(_ amount: Double) -> some View {
+        Capsule()
+            .fill(.quaternary)
+            .overlay {
+                if amount > 0 && maximum > 0 {
+                    GeometryReader { proxy in
+                        Capsule()
+                            .fill(LinearGradient(colors: palette.chartGradient, startPoint: .leading, endPoint: .trailing))
+                            .frame(width: max(proxy.size.height, proxy.size.width * amount / maximum))
+                    }
+                }
+            }
+            .frame(height: 5)
+    }
+
+    private func number(_ value: Double) -> String {
+        if value > 0 && value < 0.01 { return "<0.01" }
+        return value.formatted(.number.precision(.fractionLength(entry.unit == "GB" ? 2...2 : 0...2)))
+    }
+
+    private func volume(_ value: Double?) -> String {
+        value.map { "\(number($0)) \(entry.unit)" } ?? "—"
     }
 
     private var accessibilityText: String {
         guard entry.hasData else { return entry.note ?? "データなし" }
-        var parts = ["高速 \(entry.highSpeedText ?? "-")"]
-        if showsLowSpeed { parts.append("低速 \(entry.lowSpeedText ?? "-")") }
-        if warningColor != nil { parts.append("使いすぎアラートのしきい値を超えています") }
+        var parts = ["高速 \(volume(entry.highSpeed))"]
+        if showsLowSpeed {
+            if let total = entry.displayedAmount(showsLowSpeed: true) {
+                parts.insert("合計 \(volume(total))", at: 0)
+            }
+            parts.append("低速 \(volume(entry.lowSpeed))")
+        }
+        if exceedsThreshold { parts.append("高速と低速の合計が使いすぎアラートのしきい値を超えています") }
         return parts.joined(separator: "、")
     }
 }

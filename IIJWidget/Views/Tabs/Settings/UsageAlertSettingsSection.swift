@@ -5,6 +5,7 @@ struct UsageAlertSettingsSection: View {
     @Binding var settings: UsageAlertSettings
     @State private var status: UNAuthorizationStatus?
     @State private var request = Request.idle
+    @State private var showsHelp = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var focusedField: Period?
@@ -13,17 +14,34 @@ struct UsageAlertSettingsSection: View {
 
     var body: some View {
         Section {
-            Toggle("使いすぎアラートを有効にする", isOn: $settings.isEnabled).tint(.accentColor)
+            Toggle(isOn: $settings.isEnabled) {
+                SettingsLabel(title: "使いすぎアラート", systemImage: "bell.fill", tint: .orange)
+            }
             if settings.isEnabled {
                 threshold(.monthly, value: $settings.monthlyThresholdMB)
                 threshold(.daily, value: $settings.dailyThresholdMB)
                 permissionRows
-                Text("更新で超過を確認した時に通知します。回線ごとに日次・月次それぞれ1回。自動更新の時刻はiOSが決めます。")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
         } header: {
-            Text("使いすぎアラート").modifier(SettingsHint(topic: "使いすぎアラート", message:
-                "設定したMBを超えるとグラフと一覧を強調表示します。通知を許可すると、アプリ・ウィジェット・ショートカットで更新した際に、当日・当月の超過を回線ごとに1回通知します。取得できた高速・低速の合計で判定し、欠測日は通知しません。"))
+            Button { showsHelp = true } label: {
+                HStack(spacing: AppSpacing.sm) {
+                    Text("通知")
+                    Image(systemName: "info.circle")
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("使いすぎアラートについて")
+            .alert("使いすぎアラート", isPresented: $showsHelp) {
+                Button("閉じる", role: .cancel) {}
+            } message: {
+                Text("高速と低速の通信量の合計が設定値を超えると、グラフと一覧で強調表示します。通知を許可すると、アプリ・ウィジェット・ショートカットでの更新時に超過をお知らせします。データがない日は通知しません。")
+            }
+        } footer: {
+            if settings.isEnabled {
+                Text("設定値を超えると、次の更新時に回線ごとに月1回・日1回まで通知します。自動更新の時刻は iOS が決めます。")
+            }
         }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -40,12 +58,16 @@ struct UsageAlertSettingsSection: View {
     }
 
     private func threshold(_ period: Period, value: Binding<Int?>) -> some View {
-        HStack {
-            Text(period == .monthly ? "今月に" : "当日に")
-            TextField(period == .monthly ? "1000" : "100", value: value, format: .number)
-                .keyboardType(.numberPad).focused($focusedField, equals: period)
-                .multilineTextAlignment(.trailing).frame(minWidth: 72)
-            Text("MBを超えた時警告")
+        let title = period == .monthly ? "月ごとの基準" : "日ごとの基準"
+        return LabeledContent(title) {
+            HStack(spacing: AppSpacing.sm) {
+                TextField("未設定", value: value, format: .number)
+                    .keyboardType(.numberPad).focused($focusedField, equals: period)
+                    .multilineTextAlignment(.trailing).monospacedDigit()
+                    .foregroundStyle(.primary)
+                    .accessibilityLabel("\(title)（メガバイト）")
+                Text("MB").font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
         }
     }
 

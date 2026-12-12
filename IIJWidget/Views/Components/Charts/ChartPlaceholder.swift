@@ -9,6 +9,6 @@ struct ChartPlaceholder: View {
             Text(text).font(.footnote)
         }
         .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, minHeight: 160)
+        .frame(maxWidth: .infinity, minHeight: 96, idealHeight: 160)
     }
 }

@@ -12,6 +12,12 @@ extension UsageEntry {
     var total: Double { hasData ? (highSpeed ?? 0) + (lowSpeed ?? 0) : 0 }
     var highSpeedText: String? { highSpeed.map { "\($0)\(unit)" } }
     var lowSpeedText: String? { lowSpeed.map { "\($0)\(unit)" } }
+
+    // 一覧の数値と比較バーに同じ値を使う。欠測を実測のゼロとして扱わない。
+    func displayedAmount(showsLowSpeed: Bool) -> Double? {
+        guard hasData else { return nil }
+        return showsLowSpeed && lowSpeed != nil ? total : highSpeed
+    }
 }
 
 struct UsageService<Entry: UsageEntry>: Codable, Identifiable, Equatable {

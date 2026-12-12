@@ -5,23 +5,19 @@ struct ServiceStatusSection: View {
     @Binding var isExpanded: Bool
 
     var body: some View {
-        if let status {
+        if let status, !status.serviceInfoList.isEmpty {
             DisclosureGroup(isExpanded: $isExpanded) {
-                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     ForEach(status.serviceInfoList) { item in
+                        Divider()
                         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                            code("サービスコード", icon: "tag.fill", value: item.serviceCodePrefix)
-                                .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                            code("プランコード", icon: "doc.text.fill", value: item.planCode)
-                                .font(.system(.caption, design: .rounded)).foregroundStyle(.secondary)
+                            LabeledContent("サービスコード", value: item.serviceCodePrefix ?? "—")
+                            LabeledContent("プランコード", value: item.planCode ?? "—")
                             if let sims = item.simInfoList {
-                                HStack(spacing: AppSpacing.sm) {
-                                    ForEach(sims) { sim in badge(sim) }
-                                }
+                                ForEach(sims) { sim in badge(sim) }
                             }
                         }
-                        .padding(AppSpacing.md).frame(maxWidth: .infinity, alignment: .leading)
-                        .cardSurface(cornerRadius: AppRadius.sm, material: .ultraThinMaterial, elevation: .flat)
+                        .font(.subheadline)
                     }
                 }
                 .padding(.top, AppSpacing.sm)
@@ -29,14 +25,9 @@ struct ServiceStatusSection: View {
                 SectionHeader(title: "回線ステータス", systemImage: "dot.radiowaves.left.and.right",
                               gradientColors: AccentPalette.forest.chartGradient)
             }
-            .padding(AppSpacing.lg)
-            .cardSurface(cornerRadius: AppRadius.lg, material: .ultraThinMaterial, elevation: .flat)
+            .padding(AppSpacing.xl)
+            .cardSurface()
         }
-    }
-
-    private func code(_ label: String, icon: String, value: String?) -> some View {
-        Text(value ?? "-").serviceIcon(icon)
-            .accessibilityElement(children: .combine).accessibilityLabel(label)
     }
 
     private func badge(_ sim: ServiceStatusResponse.ServiceStatus.SimInfo) -> some View {
@@ -44,14 +35,10 @@ struct ServiceStatusSection: View {
         let color: Color = active ? .green : .orange
         return HStack(spacing: AppSpacing.xs) {
             Image(systemName: active ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                .font(.system(size: 12))
-            Text([sim.simType, sim.status].compactMap { $0 }.joined(separator: "・"))
-                .font(.system(.caption, design: .rounded, weight: .medium))
+                .foregroundStyle(color)
+            Text("\(sim.simType ?? "SIM")・\(sim.status ?? "状態未取得")")
         }
-        .foregroundStyle(color)
-        .padding(.horizontal, AppSpacing.sm).padding(.vertical, AppSpacing.xs)
-        .background(color.opacity(0.12), in: Capsule())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(sim.simType ?? "SIM").accessibilityValue(sim.status ?? "状態未取得")
+        .font(.subheadline.weight(.medium))
+        .accessibilityElement(children: .combine)
     }
 }

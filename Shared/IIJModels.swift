@@ -22,7 +22,19 @@ struct TrafficSummary: Codable {
         let totalCapacity, remainingDataGB: Double?
         let planName, phoneNo: String?
         var displayPlanName: String { planName ?? "未設定プラン" }
+        var planSummary: String {
+            guard let totalCapacity else { return displayPlanName }
+            let name = displayPlanName.folding(options: .widthInsensitive, locale: nil).uppercased()
+            let capacities = name.matches(of: #/([0-9]+(?:\.[0-9]+)?)\s*GB(?![A-Z])/#)
+            if capacities.contains(where: { Double($0.1) == totalCapacity }) { return displayPlanName }
+            return "\(displayPlanName) · \(totalCapacity.formatted()) GB"
+        }
+
         var phoneLabel: String { phoneNo ?? "-" }
+        var phoneSuffix: String? {
+            guard let digits = phoneNo?.filter(\.isNumber), digits.count >= 4 else { return nil }
+            return String(digits.suffix(4))
+        }
     }
 }
 

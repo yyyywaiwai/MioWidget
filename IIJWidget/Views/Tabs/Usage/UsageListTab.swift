@@ -3,12 +3,13 @@ import SwiftUI
 struct UsageListTab: View {
     let viewModel: AppViewModel
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selection: UsageChartDefault = .monthly
     @State private var isStatusExpanded = false
 
     var body: some View {
         Group {
-            if sizeClass == .regular {
+            if sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize {
                 page {
                     HStack(alignment: .top, spacing: AppSpacing.xxl) {
                         ForEach(UsageChartDefault.allCases, id: \.self) { period in
@@ -25,7 +26,6 @@ struct UsageListTab: View {
                 VStack(spacing: 0) {
                     UsagePeriodSelector(selection: $selection, accentColors: viewModel.accentColors)
                         .padding([.horizontal, .top], AppSpacing.lg)
-                        .padding(.bottom, AppSpacing.md)
                     TabView(selection: $selection) {
                         ForEach(UsageChartDefault.allCases, id: \.self) { period in
                             page { content(for: period) }.tag(period)
@@ -36,7 +36,7 @@ struct UsageListTab: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
+        .background(DashboardBackground())
     }
 
     private func page<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -70,10 +70,19 @@ struct UsageListTab: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            VStack(alignment: .leading, spacing: AppSpacing.md) {
+            // 同じ期間内では回線をまたいで棒の縮尺をそろえる。
+            let preferences = viewModel.displayPreferences
+            let registeredLines = viewModel.payload?.top.serviceInfoList ?? []
+            let maximum = lines.lazy.flatMap(\.entries).compactMap {
+                $0.displayedAmount(showsLowSpeed: preferences.showsLowSpeedUsage)
+            }.max() ?? 0
+            LazyVStack(alignment: .leading, spacing: AppSpacing.lg) {
                 ForEach(lines) { service in
-                    UsageServiceCard(service: service, period: period, accentColors: viewModel.accentColors,
-                                     alerts: viewModel.usageAlertSettings, preferences: viewModel.displayPreferences)
+                    let index = registeredLines.firstIndex { $0.id == service.id }
+                    UsageServiceCard(service: service, line: index.map { registeredLines[$0] },
+                                     lineNumber: index.map { $0 + 1 }, period: period, maximum: maximum,
+                                     accentColors: viewModel.accentColors, alerts: viewModel.usageAlertSettings,
+                                     preferences: preferences)
                 }
             }
         }

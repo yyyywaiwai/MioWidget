@@ -8,14 +8,14 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $selectedSection) {
-            Group {
-                HomeDashboardTab(viewModel: viewModel, presentOnboarding: presentOnboarding).tab(.home, "house")
-                UsageListTab(viewModel: viewModel).tab(.usage, "chart.bar")
-                BillingTabView(viewModel: viewModel).tab(.billing, "yensign")
-                SettingsTab(viewModel: viewModel, hasCompletedOnboarding: $hasCompletedOnboarding,
-                            presentOnboarding: presentOnboarding).tab(.settings, "gearshape")
+            HomeDashboardTab(viewModel: viewModel, presentOnboarding: presentOnboarding) {
+                selectedSection = .billing
             }
-            .toolbarBackground(.ultraThinMaterial, for: .tabBar).toolbarBackground(.visible, for: .tabBar)
+            .tab(.home, "house")
+            UsageListTab(viewModel: viewModel).tab(.usage, "chart.bar")
+            BillingTabView(viewModel: viewModel).tab(.billing, "creditcard")
+            SettingsTab(viewModel: viewModel, hasCompletedOnboarding: $hasCompletedOnboarding,
+                        presentOnboarding: presentOnboarding).tab(.settings, "gearshape")
         }
         .task(id: selectedSection) {
             guard selectedSection == .usage else { return }
@@ -25,7 +25,12 @@ struct MainTabView: View {
 }
 
 private extension View {
-    func tab(_ section: AppSection, _ symbol: String) -> some View {
-        tabItem { Label(section.rawValue, systemImage: symbol) }.tag(section)
+    @ViewBuilder func tab(_ section: AppSection, _ symbol: String) -> some View {
+        let tab = tabItem { Label(section.rawValue, systemImage: symbol) }.tag(section)
+        if #available(iOS 26.0, *) {
+            tab
+        } else {
+            tab.toolbarBackground(.visible, for: .tabBar)
+        }
     }
 }

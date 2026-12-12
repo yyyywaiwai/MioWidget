@@ -6,7 +6,7 @@ struct SettingsLogoutSection: View {
 
     var body: some View {
         Section {
-            ConfirmButton(prompt: "保存済みの資格情報を削除してログアウトしますか?", confirm: "ログアウト") {
+            ConfirmButton(prompt: "保存したログイン情報を削除してログアウトしますか？", confirm: "ログアウト") {
                 do { try performLogout() }
                 catch { errorMessage = error.localizedDescription }
             } label: {
@@ -14,7 +14,7 @@ struct SettingsLogoutSection: View {
                     .frame(maxWidth: .infinity)
             }
         } footer: {
-            Text("ログアウトするとキーチェーンの資格情報が削除され、次回起動時に再設定が必要です。").font(.footnote)
+            Text("ログアウトすると、キーチェーンに保存したログイン情報が削除されます。")
         }
         .alert("ログアウトに失敗しました", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }

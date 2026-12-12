@@ -3,6 +3,33 @@ import XCTest
 @testable import IIJFetcher
 
 final class ChartDataBuilderTests: XCTestCase {
+    func testWarningIDs_usesIndividualLinesAndPositiveThresholds() {
+        let settings = UsageAlertSettings(isEnabled: true, monthlyThresholdMB: 1024, dailyThresholdMB: 1000)
+        let lines = [
+            service("first", [day("2026-10-01", 600), day("2026-10-02", 995, 6)]),
+            service("second", [day("2026-10-01", 600), day("2026-10-03", 1200, hasData: false)])
+        ]
+        XCTAssertEqual(UsageChartDefault.daily.warningIDs(in: lines, settings: settings), ["2026年10月02日"])
+        let monthly = [service("line", [month("2026-08", 1), month("2026-09", 1, 0.01)])]
+        XCTAssertEqual(UsageChartDefault.monthly.warningIDs(in: monthly, settings: settings), ["2026年09月"])
+        let disabled = UsageAlertSettings(isEnabled: true, monthlyThresholdMB: 0, dailyThresholdMB: -1)
+        XCTAssertTrue(UsageChartDefault.monthly.warningIDs(in: monthly, settings: disabled).isEmpty)
+        XCTAssertTrue(UsageChartDefault.daily.warningIDs(in: lines, settings: disabled).isEmpty)
+    }
+
+    func testDisplayedAmount_matchesSpeedSelectionAndPreservesMissingValues() {
+        let combined = month("2026-10", 1.5, 0.25)
+        XCTAssertEqual(combined.displayedAmount(showsLowSpeed: false), 1.5)
+        XCTAssertEqual(combined.displayedAmount(showsLowSpeed: true), 1.75)
+
+        let lowOnly = day("2026-10-01", nil, 42)
+        XCTAssertNil(lowOnly.displayedAmount(showsLowSpeed: false))
+        XCTAssertEqual(lowOnly.displayedAmount(showsLowSpeed: true), 42)
+        XCTAssertEqual(day("2026-10-02", 0).displayedAmount(showsLowSpeed: true), 0)
+        XCTAssertNil(day("2026-10-03", nil).displayedAmount(showsLowSpeed: true))
+        XCTAssertNil(day("2026-10-04", 1, 2, hasData: false).displayedAmount(showsLowSpeed: true))
+    }
+
     func testMonthlyAggregation_sumsLinesAndIgnoresUnavailableValues() {
         let points = monthlyChartPoints(from: [
             service("first", [month("2026-10", 1.5, 0.5), month("2026-09", nil, 0.25),

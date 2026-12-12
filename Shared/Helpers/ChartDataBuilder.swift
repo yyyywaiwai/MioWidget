@@ -1,5 +1,21 @@
 import Foundation
 
+extension UsageChartDefault {
+    func exceedsThreshold(_ entry: some UsageEntry, settings: UsageAlertSettings) -> Bool {
+        let threshold = self == .monthly ? settings.monthlyThresholdMB : settings.dailyThresholdMB
+        guard settings.isEnabled, let threshold, threshold > 0, entry.hasData,
+              (entry.highSpeed ?? 0) >= 0, (entry.lowSpeed ?? 0) >= 0 else { return false }
+        let megabytes = self == .monthly ? entry.total * 1024 : entry.total
+        return megabytes.isFinite && megabytes > Double(threshold)
+    }
+
+    // 棒の高さは全回線の合計。警告だけは一覧・通知と同様、回線ごとに判定する。
+    func warningIDs<Entry>(in services: [UsageService<Entry>], settings: UsageAlertSettings) -> Set<String> {
+        guard settings.isEnabled else { return [] }
+        return Set(services.lazy.flatMap(\.entries).filter { exceedsThreshold($0, settings: settings) }.map(\.id))
+    }
+}
+
 struct UsageChartPoint: Identifiable, Equatable {
     let rawKey: String
     let displayLabel: String

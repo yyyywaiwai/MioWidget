@@ -4,12 +4,6 @@ import SwiftUI
 extension UsageChartDefault {
     var label: String { self == .monthly ? "月別" : "日別" }
     var systemImage: String { self == .monthly ? "calendar" : "clock" }
-
-    func exceedsThreshold(_ value: Double, settings: UsageAlertSettings) -> Bool {
-        let threshold = self == .monthly ? settings.monthlyThresholdMB : settings.dailyThresholdMB
-        guard settings.isEnabled, let threshold else { return false }
-        return (self == .monthly ? value * 1024 : value) > Double(threshold)
-    }
 }
 
 struct UsageChartCard<Service: Equatable>: View {
@@ -17,7 +11,8 @@ struct UsageChartCard<Service: Equatable>: View {
     let services: [Service]
     let points: ([Service]) -> [UsageChartPoint]
     let accentColors: AccentColorSettings
-    let alerts: UsageAlertSettings
+    let warningIDs: Set<String>
+    let compact: Bool
     @State private var state = UsageChartState()
     @State private var animateBars = false
 
@@ -25,101 +20,145 @@ struct UsageChartCard<Service: Equatable>: View {
     private var unit: String { monthly ? "GB" : "MB" }
 
     var body: some View {
-        let subtitle = "直近\(state.displayCount)\(monthly ? "か月" : "日") (\(unit))"
-        DashboardCard(title: "\(period.label)データ利用量", subtitle: subtitle) {
-            if state.points.isEmpty {
-                ChartPlaceholder(text: "まだデータがありません")
-            } else {
-                chart.frame(height: 220)
+        let count = state.points.count
+        let subtitle = count == 0 ? "" : "直近\(count)\(monthly ? "か月" : "日")"
+        VStack {
+            if let point = state.selectedPoint ?? state.points.last {
+                chart(selected: point)
+                    .frame(minHeight: 114, idealHeight: 220, maxHeight: 320)
                     .onGeometryChange(for: Bool.self, of: { $0.size.width > 450 }) { wide in
                         let count = wide ? (monthly ? 12 : 14) : 7
                         if count != state.displayCount { state.rebuild(points: points(services), displayCount: count) }
                     }
+            } else {
+                ChartPlaceholder(text: "まだデータがありません")
             }
         }
+        .modifier(DashboardCard(title: "\(period.label)データ利用量", subtitle: subtitle, compact: compact))
         .onChange(of: services, initial: true) { state.rebuild(points: points(services), displayCount: state.displayCount) }
         .animateChartBars($animateBars, token: state.animationToken)
     }
 
-    private var chart: some View {
+    private func amount(_ value: Double) -> String {
+        let number = value.formatted(.number.precision(.fractionLength(monthly ? 2 : 0)))
+        return "\(number) \(unit)"
+    }
+
+    private func chart(selected point: UsageChartPoint) -> some View {
         Chart {
             ForEach(state.indexedPoints, id: \.id) { entry in
-                let warning = period.exceedsThreshold(entry.value, settings: alerts)
+                let warning = warningIDs.contains(entry.id)
                 let palette = warning ? accentColors.usageAlertWarning : accentColors[period]
-                BarMark(x: .value(monthly ? "月インデックス" : "日インデックス", Double(entry.index)),
-                        y: .value("合計(\(unit))", animateBars ? entry.value : 0), width: .fixed(state.barWidth))
+                let selected = state.selectedIndex ?? state.points.indices.last
+                BarMark(x: .value(monthly ? "月" : "日", Double(entry.index)),
+                        y: .value("合計(\(unit))", animateBars ? entry.value : 0),
+                        width: .fixed(state.barWidth), stacking: .unstacked)
                     .foregroundStyle(LinearGradient(colors: palette.secondaryChartGradient,
                                                     startPoint: .bottom, endPoint: .top))
-                    .clipShape(RoundedRectangle(cornerRadius: monthly ? 6 : 5, style: .continuous))
-                    .opacity(state.selectedIndex == entry.index ? 1 : 0.85)
-            }
-            if let x = state.selectedX, let point = state.selectedPoint {
-                RuleMark(x: .value("選択", x), yStart: .value("最小", 0), yEnd: .value("選択値", point.value))
-                    .lineStyle(.init(lineWidth: 1.5, dash: [4, 3]))
-                    .foregroundStyle(.secondary.opacity(0.6))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .opacity(selected == entry.index || warning ? 1 : 0.62)
+                    .accessibilityLabel(entry.id)
+                    .accessibilityValue(amount(entry.value) + (warning ? "、使いすぎアラート" : ""))
             }
         }
-        .barChartAxes(labels: state.points.map(\.displayLabel), yMax: state.yMaxValue)
-        .chartXSelection(value: $state.selectedX)
+        .modifier(BarChartAxes(labels: state.points.map(\.displayLabel), yMax: state.yMaxValue,
+                               selection: $state.selectedX, selectedValue: point.value,
+                               callout: ChartCallout(title: point.displayLabel, valueText: amount(point.value))))
+    }
+}
+
+struct BarChartAxes: ViewModifier {
+    let labels: [String]
+    let yMax: Double
+    @Binding var selection: Double?
+    let selectedValue: Double
+    let callout: ChartCallout
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var calloutSize = CGSize.zero
+    @ScaledMetric(relativeTo: .caption) private var labelHeight: CGFloat = 16
+
+    func body(content: Content) -> some View {
+        content.chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: verticalSizeClass == .compact ? 2 : 4)) { _ in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
+                AxisValueLabel()
+            }
+        }
+        .chartXAxis(.hidden)
+        .chartYScale(domain: 0...yMax)
+        .chartXScale(domain: discreteDomain(forCount: labels.count))
         .chartOverlay { proxy in
             GeometryReader { geometry in
-                if let frame = proxy.plotFrame, !geometry[frame].isNull {
-                    overlay(proxy, rect: geometry[frame])
+                if let frame = proxy.plotFrame, !geometry[frame].isEmpty {
+                    let plot = geometry[frame]
+                    // 軸ラベルも棒・選択線と同じプロット座標で中央に揃える。
+                    ForEach(labels.indices, id: \.self) { index in
+                        if let x = proxy.position(forX: Double(index)) {
+                            Text(labels[index])
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.65)
+                                .frame(width: max(1, plot.width / CGFloat(labels.count) - 2), height: labelHeight)
+                                .position(x: plot.minX + x, y: plot.maxY + AppSpacing.xs + labelHeight / 2)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    let selected = selection ?? Double(labels.count - 1)
+                    if let x = proxy.position(forX: selected), let y = proxy.position(forY: selectedValue) {
+                        let center = plot.minX + x
+                        let halfWidth = calloutSize.width / 2
+                        let clamped = min(max(center, plot.minX + halfWidth), plot.maxX - halfWidth)
+                        Path { path in
+                            path.move(to: CGPoint(x: center, y: plot.minY - AppSpacing.xs))
+                            path.addLine(to: CGPoint(x: center, y: plot.minY + y))
+                        }
+                        .stroke(.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .allowsHitTesting(false)
+                        callout
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGSize.self, of: { $0.size }) { calloutSize = $0 }
+                            .position(x: clamped, y: plot.minY - AppSpacing.xs - calloutSize.height / 2)
+                    }
+                    Color.clear.contentShape(Rectangle())
+                        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                            guard plot.contains(drag.location),
+                                  let x = proxy.value(atX: drag.location.x - plot.minX, as: Double.self) else { return }
+                            selection = x.rounded()
+                        })
                 }
             }
         }
-        .padding(.bottom, 18)
-    }
-
-    private func overlay(_ proxy: ChartProxy, rect: CGRect) -> some View {
-        ZStack(alignment: .topLeading) {
-            if let selected = state.selectedX, let point = state.selectedPoint,
-               let x = proxy.position(forX: selected) {
-                let y = (proxy.position(forY: point.value) ?? 0) - 52 // 吹き出しの高さ 44 + 余白 8
-                let text = String(format: monthly ? "%.1fGB" : "%.0fMB", point.value)
-                ChartCallout(title: point.displayLabel, valueText: text)
-                    .position(x: rect.minX + x, y: rect.minY + max(-12, y))
-                    .allowsHitTesting(false)
-            }
-            Color.clear.contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                    let x = drag.location.x - rect.minX
-                    if (0...rect.width).contains(x), let value = proxy.value(atX: x, as: Double.self) {
-                        state.selectedX = state.axisPositions.min { abs($0 - value) < abs($1 - value) }
-                    }
-                })
-        }
+        .padding(.top, calloutSize.height + AppSpacing.xs)
+        .padding(.bottom, labelHeight + AppSpacing.xs)
     }
 }
 
 extension View {
-    func barChartAxes(labels: [String], yMax: Double) -> some View {
-        chartYAxis { AxisMarks(position: .leading) }
-            .chartXAxis {
-                AxisMarks(values: labels.indices.map(Double.init)) { value in
-                    if let x = value.as(Double.self), let index = Int(exactly: x), labels.indices.contains(index) {
-                        AxisGridLine(centered: true)
-                        AxisTick(centered: true)
-                        AxisValueLabel { Text(labels[index]).font(.caption2).foregroundStyle(.secondary) }
-                    }
-                }
-            }
-            .chartYScale(domain: 0...yMax)
-            .chartXScale(domain: discreteDomain(forCount: labels.count))
+    func animateChartBars(_ animate: Binding<Bool>, token: String) -> some View {
+        modifier(ChartBarAnimation(animate: animate, token: token))
+    }
+}
+
+private struct ChartBarAnimation: ViewModifier {
+    @Binding var animate: Bool
+    let token: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.onAppear { triggerBarAnimation() }
+            .onChange(of: token) { triggerBarAnimation() }
+            .onDisappear { animate = false }
     }
 
-    func animateChartBars(_ animate: Binding<Bool>, token: String) -> some View {
-        func triggerBarAnimation() {
-            animate.wrappedValue = false
-            Task { @MainActor in
-                await Task.yield()
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.85, blendDuration: 0.15)) {
-                    animate.wrappedValue = true
-                }
-            }
+    private func triggerBarAnimation() {
+        guard !reduceMotion else {
+            animate = true
+            return
         }
-        return self.onAppear { triggerBarAnimation() }
-            .onChange(of: token) { triggerBarAnimation() }
-            .onDisappear { animate.wrappedValue = false }
+        animate = false
+        Task { @MainActor in
+            await Task.yield()
+            withAnimation(.snappy(duration: 0.4)) { animate = true }
+        }
     }
 }

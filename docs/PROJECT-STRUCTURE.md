@@ -61,10 +61,10 @@ Xcode は `IIJWidget/`、`Shared/`、`RemainingDataWidget/` をファイルシ�
 
 | 領域 | 入口と主な責務 |
 | --- | --- |
-| Home | `HomeDashboardTab` が構成を担当。`ServiceInfoCard`、`ServiceUsageRing`、`UsageChartSwitcher` が表示を分担 |
+| Home | `HomeDashboardTab` が `DisplayPreferences.homeLineID` で回線カードと月別・日別グラフを絞り込む。選択した回線がなくなったときやログアウト時は全回線に戻す |
 | Usage | `UsageListTab` が幅に応じた配置と月別／日別選択を担当。`UsageServiceCard` と `UsageEntryRow` が `UsageEntry` を使って両期間を表示し、警告判定と期間切替はホームのグラフと共有 |
 | Billing | `BillingTabView` が配置とシート提示を担当。`BillingHighlightCard`、`BillingBarChart`、`BillSummaryList`、`BillDetailSheet` が責務を分担 |
-| Settings | `SettingsTab` が表示設定と共通の配色選択シートを管理。通知は `UsageAlertSettingsSection`、ログアウトは `SettingsLogoutSection` が担当 |
+| Settings | `SettingsTab` が表示とプライバシーの設定を管理。配色は `ColorSettingsView`、通知は `UsageAlertSettingsSection`、ログアウトは `SettingsLogoutSection` が担当 |
 | 通知許可 | `UsageAlertSettingsSection` が許可の取得・照会と表示を担当 |
 | デバッグ | `DebugToolsViewModel` が画面表示・再読み込み時にキャッシュ・レスポンス・Cookie を読み取り、表示用に JSON を整形 |
 
