@@ -12,14 +12,17 @@ iOS 17以降のiPhoneとiPadOS 17以降のiPadに対応しています。
 
 ## 初回のログイン
 
-1. MioWidgetを開き、「ご利用前のご確認」を読んで「同意して次へ」をタップします。
-2. 「ログイン設定」の上の欄にIIJmioのmioIDか登録メールアドレスを、下の欄にパスワードを入力します。
+1. MioWidgetを開き、画面下部の注意事項を読んで「同意して次へ」をタップします。
+2. 「IIJmioにログイン」の上の欄にmioIDか登録メールアドレスを、下の欄にパスワードを入力します。
 3. 「保存して利用開始」をタップします。ログインすると「ホーム」に回線ごとの残量が表示されます。
 
 <details>
-<summary>ログイン画面を見る</summary>
+<summary>初回の案内とログイン画面を見る</summary>
 
-<img src="docs/images/login.webp" width="290" alt="ログイン設定。上からmioIDまたはメールアドレス、パスワードの入力欄、画面下に「保存して利用開始」ボタン">
+<p>
+  <img src="docs/images/welcome.webp" width="290" alt="MioWidgetへようこそ。機能の紹介と注意事項、画面下に「同意して次へ」ボタン">
+  <img src="docs/images/login.webp" width="290" alt="IIJmioにログイン。上からmioIDまたはメールアドレス、パスワードの入力欄、画面下に「保存して利用開始」ボタン">
+</p>
 
 </details>
 
