@@ -7,7 +7,7 @@
 ## ソースの共有方針
 
 `Sources/IIJFetcher/IIJFetcher.swift` が CLI 固有のエントリーポイントです。
-それ以外の本番 Swift ソースは、リポジトリ内の `Shared/` または `IIJWidget/` を参照する**相対シンボリックリンク**です。
+それ以外の本番 Swift ソースは、リポジトリ内の `Shared/` または `MioWidget/` を参照する**相対シンボリックリンク**です。
 リンク先の本番ソースを修正し、CLI 用コピーを追加しないでください。共有対象を増やす場合も同じ方式で追加します。
 
 主な責務は次のように分離しています。
@@ -20,7 +20,7 @@
 | アプリ用ペイロードへの変換 | `Shared/MyIIJmioPayloadMapper.swift` |
 | 30 日表の取得・解析・GAPI データとのマージ | `Shared/ThirtyDayUsageClient.swift`、`DataUsageParser.swift`、`DailyUsageMerger.swift` |
 | 更新時のキャッシュ再利用・履歴保持方針 | `Shared/PayloadRefreshPolicy.swift` |
-| 同時更新の集約・待機・セッション切替 | `IIJWidget/ViewModel/RefreshCoordinator.swift` |
+| 同時更新の集約・待機・セッション切替 | `MioWidget/ViewModel/RefreshCoordinator.swift` |
 | チャートデータ集計・表示範囲・選択状態 | `Shared/Helpers/ChartDataBuilder.swift` |
 | Widget スナップショット・ペイロード変換・タイムライン予定 | `Shared/WidgetSnapshot.swift`、`WidgetSnapshot+Payload.swift`、`WidgetTimelineSchedule.swift` |
 | 使いすぎ通知の候補生成・重複抑止・配送処理 | `Shared/UsageAlerts.swift`、`UsageAlertDelivery.swift` |
@@ -49,10 +49,10 @@ Tools/validate.sh Release
 2. `swift test --package-path Tools/IIJFetcher`：下記のネットワーク不要テストを実行。
 3. `Tests/test_usage_chart_lifecycle.py`：月別・日別グラフの再表示処理をソース構造から検査。
 4. `git diff --check`：差分の空白エラーを検査。
-5. `xcodebuild -scheme MioWIdget -configuration Debug` または `Release`：アプリと Widget をビルドし、標準出力・標準エラーをルートの `build.log` に保存。
+5. `xcodebuild -project MioWidget.xcodeproj -scheme MioWidget -configuration Debug` または `Release`：アプリと Widget をビルドし、標準出力・標準エラーをルートの `build.log` に保存。
 
-プロジェクト名は `IIJWidget`、アプリ scheme は **`MioWIdget`** です。Widget scheme は `RemainingDataWidget` です。
-構成変更時は `xcodebuild -list -project IIJWidget.xcodeproj` で確認してください。
+プロジェクト名とアプリのスキームは `MioWidget`、Widget のスキームは `RemainingDataWidget` です。
+構成変更時は `xcodebuild -list -project MioWidget.xcodeproj` で確認してください。
 
 ### テストの分類
 

@@ -9,14 +9,14 @@ iOS SDKとSwift 6.2以降を備えたXcodeを使います。アプリの実行�
 1. リポジトリを取得してXcodeプロジェクトを開きます。
 
    ```bash
-   git clone https://github.com/yyyywaiwai/IIJWidget.git
-   cd IIJWidget
-   open IIJWidget.xcodeproj
+   git clone https://github.com/yyyywaiwai/MioWidget.git
+   cd MioWidget
+   open MioWidget.xcodeproj
    ```
 
-2. アプリの `MioWIdget` と拡張の `RemainingDataWidget` で署名を設定し、App GroupsとKeychain Sharingを有効にします。
-3. [アプリ](../IIJWidget/IIJWidget.entitlements)と[拡張](../RemainingDataWidget/RemainingDataWidget.entitlements)の両方で、App GroupとKeychainのアクセスグループを[Shared/AppGroup.swift](../Shared/AppGroup.swift)の設定に合わせます。
-4. スキーム `MioWIdget` を選んで実行します。生成されるアプリは `MioWidget.app` です。ウィジェットを確認する場合は `RemainingDataWidget` を選びます。
+2. アプリの `MioWidget` と拡張の `RemainingDataWidget` で署名を設定し、App GroupsとKeychain Sharingを有効にします。
+3. [アプリ](../MioWidget/MioWidget.entitlements)と[拡張](../RemainingDataWidget/RemainingDataWidget.entitlements)の両方で、App GroupとKeychainのアクセスグループを[Shared/AppGroup.swift](../Shared/AppGroup.swift)の設定に合わせます。
+4. スキーム `MioWidget` を選んで実行します。生成されるアプリは `MioWidget.app` です。ウィジェットを確認する場合は `RemainingDataWidget` を選びます。
 
 サンプルデータで画面を確認するには、専用のシミュレータで[MockPayloadProvider](../Shared/MockPayloadProvider.swift)の `credentials` を使ってログインします。保存済みのログイン情報に影響するため、普段使うアカウントとは環境を分けてください。サンプルデータの更新時はIIJmioとの通信も使いすぎの通知判定も行いません。
 
@@ -40,8 +40,8 @@ Tools/validate.sh Release
 シミュレータを指定してビルドする場合は、1行目の出力にある端末IDで `SIMULATOR_ID` を置き換えてください。
 
 ```bash
-xcodebuild -scheme MioWIdget -showdestinations
-xcodebuild -scheme MioWIdget -configuration Debug \
+xcodebuild -project MioWidget.xcodeproj -scheme MioWidget -showdestinations
+xcodebuild -project MioWidget.xcodeproj -scheme MioWidget -configuration Debug \
   -destination 'platform=iOS Simulator,id=SIMULATOR_ID' build
 ```
 

@@ -1,4 +1,4 @@
-# IIJWidgetの取得方式
+# MioWidgetの取得方式
 
 ## 現行構成
 
@@ -102,7 +102,7 @@ timeout: 45000
 HTTP ヘッダー名が小文字化される場合があるため、クライアント側では大文字・小文字を区別しないこと。
 
 ログアウトは `DELETE /token`。公式アプリは token を React Native の `auth` ストレージへ保存しているが、
-IIJWidget へ採用する場合は App Group 対応 Keychain に保存し、UserDefaults や平文ファイルには保存しない。
+MioWidget へ採用する場合は App Group 対応 Keychain に保存し、UserDefaults や平文ファイルには保存しない。
 
 ### 実通信で確認した読み取り API
 

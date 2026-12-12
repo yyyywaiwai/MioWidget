@@ -124,7 +124,7 @@ final class HTTPStub {
         init(stringLiteral value: String) { self = .data(Data(value.utf8)) }
     }
 
-    private static let header = "X-IIJWidget-Test-ID"
+    private static let header = "X-MioWidget-Test-ID"
     private static let lock = NSLock()
     private static var scripts: [String: (replies: ArraySlice<Reply>, requests: [URLRequest])] = [:]
     private let id = UUID().uuidString

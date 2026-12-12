@@ -11,7 +11,7 @@ for path in sorted(links):
     assert path.is_symlink(), f"{path.name}: use a relative symlink, not a source copy"
     assert not path.readlink().is_absolute(), f"{path.name}: source link must be relative"
     target = path.resolve(strict=True)
-    assert target.is_relative_to(root / "Shared") or target.is_relative_to(root / "IIJWidget"), (
+    assert target.is_relative_to(root / "Shared") or target.is_relative_to(root / "MioWidget"), (
         f"{path.name}: source link must stay inside this repository"
     )
 

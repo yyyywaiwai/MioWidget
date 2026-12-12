@@ -43,12 +43,12 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		A5F3D0CE2F3D0CE0000000CE /* Exceptions for "IIJWidget" folder in "MioWIdget" target */ = {
+		A5F3D0CE2F3D0CE0000000CE /* Exceptions for "MioWidget" folder in "MioWidget" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
 			);
-			target = A56787032EC1360000C50874 /* MioWIdget */;
+			target = A56787032EC1360000C50874 /* MioWidget */;
 		};
 		B9D76F81308B6E4B005CE112 /* Exceptions for "RemainingDataWidget" folder in "RemainingDataWidget" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -60,12 +60,12 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A56787062EC1360000C50874 /* IIJWidget */ = {
+		A56787062EC1360000C50874 /* MioWidget */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				A5F3D0CE2F3D0CE0000000CE /* Exceptions for "IIJWidget" folder in "MioWIdget" target */,
+				A5F3D0CE2F3D0CE0000000CE /* Exceptions for "MioWidget" folder in "MioWidget" target */,
 			);
-			path = IIJWidget;
+			path = MioWidget;
 			sourceTree = "<group>";
 		};
 		A567880A2EC1500000C50874 /* Shared */ = {
@@ -104,7 +104,7 @@
 		A56786FB2EC1360000C50874 = {
 			isa = PBXGroup;
 			children = (
-				A56787062EC1360000C50874 /* IIJWidget */,
+				A56787062EC1360000C50874 /* MioWidget */,
 				A567880A2EC1500000C50874 /* Shared */,
 				A567880B2EC1500000C50874 /* RemainingDataWidget */,
 				A56787052EC1360000C50874 /* Products */,
@@ -124,9 +124,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A56787032EC1360000C50874 /* MioWIdget */ = {
+		A56787032EC1360000C50874 /* MioWidget */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A567870F2EC1360300C50874 /* Build configuration list for PBXNativeTarget "MioWIdget" */;
+			buildConfigurationList = A567870F2EC1360300C50874 /* Build configuration list for PBXNativeTarget "MioWidget" */;
 			buildPhases = (
 				A56787002EC1360000C50874 /* Sources */,
 				A56787012EC1360000C50874 /* Frameworks */,
@@ -139,10 +139,10 @@
 				A56788142EC1500000C50874 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				A56787062EC1360000C50874 /* IIJWidget */,
+				A56787062EC1360000C50874 /* MioWidget */,
 				A567880A2EC1500000C50874 /* Shared */,
 			);
-			name = MioWIdget;
+			name = MioWidget;
 			productName = MioWidget;
 			productReference = A56787042EC1360000C50874 /* MioWidget.app */;
 			productType = "com.apple.product-type.application";
@@ -189,7 +189,7 @@
 					};
 				};
 			};
-			buildConfigurationList = A56786FF2EC1360000C50874 /* Build configuration list for PBXProject "IIJWidget" */;
+			buildConfigurationList = A56786FF2EC1360000C50874 /* Build configuration list for PBXProject "MioWidget" */;
 			developmentRegion = ja;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -203,7 +203,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				A56787032EC1360000C50874 /* MioWIdget */,
+				A56787032EC1360000C50874 /* MioWidget */,
 				A567880D2EC1500000C50874 /* RemainingDataWidget */,
 			);
 		};
@@ -380,13 +380,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = MioWidget;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = IIJWidget/IIJWidget.entitlements;
+				CODE_SIGN_ENTITLEMENTS = MioWidget/MioWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = FZ35ZF3CZV;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = IIJWidget/Info.plist;
+				INFOPLIST_FILE = MioWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = MioWidget;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -416,13 +416,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = MioWidget;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = IIJWidget/IIJWidget.entitlements;
+				CODE_SIGN_ENTITLEMENTS = MioWidget/MioWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = FZ35ZF3CZV;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = IIJWidget/Info.plist;
+				INFOPLIST_FILE = MioWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = MioWidget;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -503,7 +503,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A56786FF2EC1360000C50874 /* Build configuration list for PBXProject "IIJWidget" */ = {
+		A56786FF2EC1360000C50874 /* Build configuration list for PBXProject "MioWidget" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A567870D2EC1360300C50874 /* Debug */,
@@ -512,7 +512,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A567870F2EC1360300C50874 /* Build configuration list for PBXNativeTarget "MioWIdget" */ = {
+		A567870F2EC1360300C50874 /* Build configuration list for PBXNativeTarget "MioWidget" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A56787102EC1360300C50874 /* Debug */,

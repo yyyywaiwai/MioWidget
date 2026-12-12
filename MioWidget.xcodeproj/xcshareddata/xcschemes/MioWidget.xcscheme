@@ -17,8 +17,8 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "A56787032EC1360000C50874"
                BuildableName = "MioWidget.app"
-               BlueprintName = "MioWIdget"
-               ReferencedContainer = "container:IIJWidget.xcodeproj">
+               BlueprintName = "MioWidget"
+               ReferencedContainer = "container:MioWidget.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -46,8 +46,8 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A56787032EC1360000C50874"
             BuildableName = "MioWidget.app"
-            BlueprintName = "MioWIdget"
-            ReferencedContainer = "container:IIJWidget.xcodeproj">
+            BlueprintName = "MioWidget"
+            ReferencedContainer = "container:MioWidget.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -63,8 +63,8 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A56787032EC1360000C50874"
             BuildableName = "MioWidget.app"
-            BlueprintName = "MioWIdget"
-            ReferencedContainer = "container:IIJWidget.xcodeproj">
+            BlueprintName = "MioWidget"
+            ReferencedContainer = "container:MioWidget.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

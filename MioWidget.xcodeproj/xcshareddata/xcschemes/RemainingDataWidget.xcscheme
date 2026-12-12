@@ -19,7 +19,7 @@
                BlueprintIdentifier = "A567880D2EC1500000C50874"
                BuildableName = "RemainingDataWidget.appex"
                BlueprintName = "RemainingDataWidget"
-               ReferencedContainer = "container:IIJWidget.xcodeproj">
+               ReferencedContainer = "container:MioWidget.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -32,8 +32,8 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "A56787032EC1360000C50874"
                BuildableName = "MioWidget.app"
-               BlueprintName = "MioWIdget"
-               ReferencedContainer = "container:IIJWidget.xcodeproj">
+               BlueprintName = "MioWidget"
+               ReferencedContainer = "container:MioWidget.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -64,7 +64,7 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A567880D2EC1500000C50874"
             BuildableName = "RemainingDataWidget.appex"
-            ReferencedContainer = "container:IIJWidget.xcodeproj">
+            ReferencedContainer = "container:MioWidget.xcodeproj">
          </BuildableReference>
       </RemoteRunnable>
       <MacroExpansion>
@@ -72,8 +72,8 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A56787032EC1360000C50874"
             BuildableName = "MioWidget.app"
-            BlueprintName = "MioWIdget"
-            ReferencedContainer = "container:IIJWidget.xcodeproj">
+            BlueprintName = "MioWidget"
+            ReferencedContainer = "container:MioWidget.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <EnvironmentVariables>
@@ -108,8 +108,8 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A56787032EC1360000C50874"
             BuildableName = "MioWidget.app"
-            BlueprintName = "MioWIdget"
-            ReferencedContainer = "container:IIJWidget.xcodeproj">
+            BlueprintName = "MioWidget"
+            ReferencedContainer = "container:MioWidget.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

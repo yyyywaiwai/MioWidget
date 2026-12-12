@@ -8,10 +8,10 @@
 ## 対応方針
 - [x] ContentView にタブ構造とグローバル UI 制御のみを残し、`MainTabView`（仮称）など別 View へ委譲する。
 - [x] Field/AppSection などルート固有の型を専用ファイルへ移し、状態管理の責務境界を明示する。
-- [x] Home/Usage/Billing/Settings 各タブを `IIJWidget/Views/Tabs/<TabName>/` 相当のファイルへ分割し、必要なら個別 ViewModel を導入する。
+- [x] Home/Usage/Billing/Settings 各タブを `MioWidget/Views/Tabs/<TabName>/` 相当のファイルへ分割し、必要なら個別 ViewModel を導入する。
 - [x] 設定タブで扱う資格情報フォーム／データ取得アクション／ログアウト確認を独立した小ビューに分解し、フォーカス管理をローカルに閉じ込める。
 - [x] オンボーディングフローを `Onboarding/` モジュールに切り出し、ContentView からは表示トリガーと完了ハンドラのみを扱う。
 - [x] `MonthlyUsageChartCard` などチャート UI と `UsageChartPoint` 生成ロジックを `Components/Charts` や `Shared/Services/ChartDataBuilder` に移して整理する。
 - [x] `EmptyStateView` や `StateFeedbackBanner` など汎用ビューを `Shared/Components` に配置し、アプリ全体で再利用可能にする。
 - [x] 日付・数値ラベル生成系のユーティリティを専用 Formatter/Helper へ分離し、View から純粋ロジックを排除する。
-- [x] `IIJWidgetApp` が参照するエントリーポイントを新しいルートビューに更新し、動作確認として `xcodebuild -scheme IIJWidget -configuration Debug` を実行する。（2025-11-16 Debug ビルド成功）
+- [x] `MioWidgetApp` が参照するエントリーポイントを新しいルートビューに更新し、動作確認としてアプリを Debug 構成でビルドする。（2025-11-16 Debug ビルド成功）

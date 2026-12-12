@@ -3,7 +3,7 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct IIJWidgetApp: App {
+struct MioWidgetApp: App {
     @UIApplicationDelegateAdaptor(NotificationAppDelegate.self) private var appDelegate
 
     var body: some Scene {

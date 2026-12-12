@@ -1,19 +1,19 @@
 # Repository Guidelines
 英語でthinkして日本語で出力すること
 ## Project Structure & Module Organization
-- `IIJWidget/` contains the SwiftUI app, assets, and entitlements. `Views/Tabs/` composes feature screens from smaller views; `ViewModel/` owns app state and refresh coordination.
+- `MioWidget/` contains the SwiftUI app, assets, and entitlements. `Views/Tabs/` composes feature screens from smaller views; `ViewModel/` owns app state and refresh coordination.
 - `RemainingDataWidget/` contains the WidgetKit extension, intents, provider, and family-specific views.
 - `Shared/` contains production code shared by the app and widget: GAPI transport/response decoding/payload mapping, refresh policies, stores, notification logic, and widget snapshots/timeline scheduling. `Shared/Helpers/` contains chart data and state logic.
-- `Tools/IIJFetcher/` is a Swift Package for an explicit live-account CLI and network-free tests. Except for the CLI entry point, production Swift sources are relative symlinks into `Shared/` or `IIJWidget/`; edit the linked source, never add a drifting copy.
+- `Tools/IIJFetcher/` is a Swift Package for an explicit live-account CLI and network-free tests. Except for the CLI entry point, production Swift sources are relative symlinks into `Shared/` or `MioWidget/`; edit the linked source, never add a drifting copy.
 - `Tests/` contains source-structure regression checks. `Tools/IIJFetcher/Tests/IIJFetcherTests/` contains SwiftPM tests.
 - `docs/` contains supporting references such as `iij_endpoints.md`; keep docs updated when endpoints or payload shapes change.
 
 ## Build, Test, and Development Commands
-- 実在するアプリ scheme は `MioWIdget`、Widget scheme は `RemainingDataWidget`。プロジェクト名 `IIJWidget` と区別し、構成変更時は `xcodebuild -list -project IIJWidget.xcodeproj` で確認する。
+- プロジェクト名とアプリ scheme は `MioWidget`、Widget scheme は `RemainingDataWidget`。構成変更時は `xcodebuild -list -project MioWidget.xcodeproj` で確認する。
 - 作業完了時はリポジトリルートで `Tools/validate.sh Debug` を実行する。Release 構成は `Tools/validate.sh Release`。引数省略時は Debug。
 - `Tools/validate.sh` は共有ソースリンク検査 → `swift test --package-path Tools/IIJFetcher` → チャート再表示のソース回帰検査 → `git diff --check` → Xcode ビルドを順に実行し、失敗時はそこで停止する。
-- ビルドのみを確認する場合は `xcodebuild -scheme MioWIdget -configuration Debug > build.log 2>&1`。Release は `-configuration Release` に置き換える。検証スクリプトもビルド出力をルートの `build.log` に保存する。
-- Xcode からアプリを起動するときは `MioWIdget`、Widget を確認するときは `RemainingDataWidget` を選択する。ビルド成功と実際の画面・App Group・Widget タイムラインの動作確認は別々に記録する。
+- ビルドのみを確認する場合は `xcodebuild -project MioWidget.xcodeproj -scheme MioWidget -configuration Debug > build.log 2>&1`。Release は `-configuration Release` に置き換える。検証スクリプトもビルド出力をルートの `build.log` に保存する。
+- Xcode からアプリを起動するときは `MioWidget`、Widget を確認するときは `RemainingDataWidget` を選択する。ビルド成功と実際の画面・App Group・Widget タイムラインの動作確認は別々に記録する。
 - コマンド実行は、その環境の権限・サンドボックスポリシーに従う。承認が必要な環境では承認を取得し、承認要求を許可しない環境では不要な権限昇格を指定しない。
 - `.github/workflows/pr-firebase-distribution.yml` と `release-testflight.yml` は現在 Discord 通知専用。ファイル名から自動ビルド・テスト・Firebase/TestFlight 配布が行われると判断しない。
 

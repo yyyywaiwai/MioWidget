@@ -15,8 +15,7 @@ swift test --package-path Tools/IIJFetcher
 python3 Tests/test_usage_chart_lifecycle.py
 git diff --check
 
-# The project is named IIJWidget; its app scheme is named MioWIdget.
-if ! xcodebuild -scheme MioWIdget -configuration "$CONFIGURATION" > build.log 2>&1; then
+if ! xcodebuild -project MioWidget.xcodeproj -scheme MioWidget -configuration "$CONFIGURATION" > build.log 2>&1; then
     tail -n 80 build.log >&2
     exit 1
 fi

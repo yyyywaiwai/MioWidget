@@ -129,6 +129,6 @@ App Store版 1.3.0のウィジェットには、「登録回線一覧」の一�
 
 ## 不具合を報告する
 
-IIJmio側の仕様が変わると、データを取得できなくなることがあります。不具合は[GitHubのIssues](https://github.com/yyyywaiwai/IIJWidget/issues)にお知らせください。スクリーンショットを添える場合は、電話番号や請求情報が写っていないか確認してください。
+IIJmio側の仕様が変わると、データを取得できなくなることがあります。不具合は[GitHubのIssues](https://github.com/yyyywaiwai/MioWidget/issues)にお知らせください。スクリーンショットを添える場合は、電話番号や請求情報が写っていないか確認してください。
 
 [開発・ビルド手順](docs/DEVELOPMENT.md) · [プロジェクト構造](docs/PROJECT-STRUCTURE.md) · [MITライセンス](LICENSE)

@@ -62,7 +62,7 @@ struct SettingsTab: View {
     }
 
     @ViewBuilder private var project: some View {
-        if let url = URL(string: "https://github.com/yyyywaiwai/IIJWidget") {
+        if let url = URL(string: "https://github.com/yyyywaiwai/MioWidget") {
             Section("プロジェクト") {
                 Link(destination: url) {
                     HStack {

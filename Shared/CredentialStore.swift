@@ -13,6 +13,7 @@ struct CredentialStore<Value: Codable> {
     private func query(shared: Bool) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
+            // 既存のログイン情報とセッションを引き続き読めるよう、サービス識別子は改名前のまま維持する。
             kSecAttrService as String: "com.yyyywaiwai.IIJWidget",
             kSecAttrAccount as String: account
         ]

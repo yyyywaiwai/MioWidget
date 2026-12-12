@@ -2,12 +2,12 @@
 
 ## 対象とビルド単位
 
-IIJWidget は、MyIIJmio の GAPI と補助的な30日履歴を表示する iOS / iPadOS アプリです。SwiftUI のアプリと WidgetKit 拡張が `Shared/` の実装を共有します。独立した macOS アプリターゲットはなく、macOS 用の補助ツールとして SwiftPM の IIJFetcher があります。
+MioWidget は、MyIIJmio の GAPI と補助的な30日履歴を表示する iOS / iPadOS アプリです。SwiftUI のアプリと WidgetKit 拡張が `Shared/` の実装を共有します。独立した macOS アプリターゲットはなく、macOS 用の補助ツールとして SwiftPM の IIJFetcher があります。
 
 | 種別 | 名前 | 役割 |
 | --- | --- | --- |
-| Xcode プロジェクト | `IIJWidget.xcodeproj` | アプリ／拡張の設定 |
-| アプリターゲット・共有スキーム | `MioWIdget` | `MioWidget.app` を生成し、拡張を組み込む |
+| Xcode プロジェクト | `MioWidget.xcodeproj` | アプリ／拡張の設定 |
+| アプリターゲット・共有スキーム | `MioWidget` | `MioWidget.app` を生成し、拡張を組み込む |
 | 拡張ターゲット・共有スキーム | `RemainingDataWidget` | ホーム画面・ロック画面ウィジェット |
 | SwiftPM パッケージ | `Tools/IIJFetcher` | 実通信 CLI と本番ロジックのユニットテスト |
 
@@ -16,8 +16,8 @@ IIJWidget は、MyIIJmio の GAPI と補助的な30日履歴を表示する iOS 
 ## ディレクトリの地図
 
 ```text
-IIJWidget/
-├── IIJWidgetApp.swift           # @main、通知 delegate、ショートカット登録
+MioWidget/
+├── MioWidgetApp.swift           # @main、通知 delegate、ショートカット登録
 ├── ContentView.swift           # AppViewModel 所有、オンボーディング、更新・エラー導線
 ├── GetDataIntent.swift         # 更新済みデータを JSON として返す App Intent
 ├── RefreshDataIntent.swift     # 更新・通知判定の App Intent / App Shortcuts
@@ -45,7 +45,7 @@ docs/                          # API 仕様と設計資料
 .github/workflows/             # Discord 通知のみ
 ```
 
-Xcode は `IIJWidget/`、`Shared/`、`RemainingDataWidget/` をファイルシステム同期グループとして扱います。共有コードは独立した framework target ではなく、アプリと拡張の各ターゲットへコンパイルされます。
+Xcode は `MioWidget/`、`Shared/`、`RemainingDataWidget/` をファイルシステム同期グループとして扱います。共有コードは独立した framework target ではなく、アプリと拡張の各ターゲットへコンパイルされます。
 
 ## アプリの状態と画面
 
@@ -188,7 +188,7 @@ Tools/validate.sh Debug
 Tools/validate.sh Release
 ```
 
-このスクリプトはソースリンク確認 → SwiftPM テスト → チャート復帰の構造テスト → `git diff --check` → 指定構成の `MioWIdget` ビルドを順に実行します。ビルド詳細は `build.log` に保存します。署名設定や選択中の Xcode は実行環境側で整えてください。
+このスクリプトはソースリンク確認 → SwiftPM テスト → チャート復帰の構造テスト → `git diff --check` → 指定構成の `MioWidget` ビルドを順に実行します。ビルド詳細は `build.log` に保存します。署名設定や選択中の Xcode は実行環境側で整えてください。
 
 - **SwiftPM テスト**: HTTP のモック応答、GAPI DTO・変換、30日表のパース／統合、更新調整、キャッシュ方針、チャート、通知候補・重複抑止、snapshot とタイムライン計算を検証します。IIJmio との実通信は行いません。
 - **構造テスト**: `Tests/test_shared_source_links.py` と `Tests/test_usage_chart_lifecycle.py`。ソースの結び付きや復帰処理の存在を確認し、画面描画の成功までは保証しません。

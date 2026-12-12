@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 
-views = Path(__file__).resolve().parents[1] / "IIJWidget/Views"
+views = Path(__file__).resolve().parents[1] / "MioWidget/Views"
 switcher = (views / "Tabs/Home/UsageChartSwitcher.swift").read_text()
 source = (views / "Components/Charts/UsageChartCards.swift").read_text()
 
