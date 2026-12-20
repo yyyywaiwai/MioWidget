@@ -127,7 +127,7 @@ WidgetRefreshService
 - 30日表・請求一覧・明細は操作ごとに `/frontToken` を取得します。会員サイトの Cookie は一時セッション内でのみ使用し、トークンと会員サイトの応答はデバッグログに残しません。
 - 高速通信はアプリとウィジェットが共通の `WidgetRefreshService.setHighSpeed` を呼びます。応答の契約・回線・設定値が一致した場合だけ対象回線を更新し、利用量の取得時刻は進めません。
 - 切替制限（429）の場合、アプリは「高速データ通信切替エラー」と1分以上待つ旨を表示します。ウィジェットは対象回線の `highSpeedRetryAfter` まで残り時間を表示し、タイムラインでスイッチに戻します。自動再送はしません。通信断などで結果が不明な場合は、回線情報を再取得するまでウィジェットの操作を「再取得」に限定します。
-- お知らせはホームのベルから開く `MioAnnouncementsSheet` と専用ウィジェットから取得します。アカウント情報は送らず、公開データだけを `gapi.announcements.v1` に保存します。
+- お知らせはホームのベルから開く `MioAnnouncementsSheet` と専用ウィジェットから取得します。アカウント情報は送らず、公開データだけを `gapi.announcements.v1` に保存します。記事は `InAppBrowser`（`SFSafariViewController`）で開き、ウィジェットの記事リンクも `handleAnnouncementLinks` が受け取って同じ方法で表示します。
 
 ### ストレージ
 
