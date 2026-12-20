@@ -16,6 +16,7 @@ struct SettingsTab: View {
                 }
             }
             UsageAlertSettingsSection(settings: $viewModel.usageAlertSettings, focusedField: $focusedThreshold)
+            connection
             project
             debugTools
             SettingsLogoutSection {
@@ -73,6 +74,23 @@ struct SettingsTab: View {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private var connection: some View {
+        Section {
+            NavigationLink { GAPIAppVersionView(viewModel: viewModel) } label: {
+                LabeledContent {
+                    Text(viewModel.gapiAppVersion).monospacedDigit()
+                } label: {
+                    SettingsLabel(title: "アプリバージョン", subtitle: "GAPI に送る My IIJmio のバージョン",
+                                  systemImage: "tag.fill", tint: .green)
+                }
+            }
+        } header: {
+            Text("接続")
+        } footer: {
+            Text("公式アプリの更新を求めるエラーが出たときに変更します。")
+        }
     }
 
     @ViewBuilder private var project: some View {

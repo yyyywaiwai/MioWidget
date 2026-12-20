@@ -58,7 +58,7 @@ struct GAPILiveValidator {
         let tokenStart = header.index(header.startIndex, offsetBy: prefix.count)
         let token = String(header[tokenStart..<versionRange.lowerBound])
         let version = String(header[versionRange.upperBound...])
-        guard !token.isEmpty, version == MyIIJmioAPIClient.officialAppVersion else {
+        guard !token.isEmpty, version == GAPIAppVersion.defaultValue else {
             throw LiveValidationError.invalidHeader
         }
 
@@ -91,7 +91,7 @@ struct GAPILiveValidator {
             token: "invalid-token-for-validation",
             mioId: "live-validation",
             contractorName: nil,
-            appVersion: MyIIJmioAPIClient.officialAppVersion,
+            appVersion: GAPIAppVersion.defaultValue,
             createdAt: Date()
         )
         let client = MyIIJmioAPIClient(debugResponsesEnabled: false)

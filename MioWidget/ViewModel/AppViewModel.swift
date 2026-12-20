@@ -35,6 +35,9 @@ final class AppViewModel {
     var usageAlertSettings = AppGroup.usageAlerts.load() ?? .default {
         didSet { if usageAlertSettings != oldValue { AppGroup.usageAlerts.save(usageAlertSettings) } }
     }
+    /// nil のときは内蔵の既定値を使う。
+    private(set) var gapiAppVersionOverride = GAPIAppVersion.savedOverride
+    var gapiAppVersion: String { gapiAppVersionOverride ?? GAPIAppVersion.defaultValue }
 
     private let service = WidgetRefreshService()
     private let coordinator = RefreshCoordinator<AppRefreshRequest>()
@@ -75,6 +78,12 @@ final class AppViewModel {
         state = .ready
         service.clearSessionArtifacts()
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// nil・不正な値・既定値と同じ値を渡すと既定値に戻す。次回ログインから反映される。
+    func setGAPIAppVersion(_ version: String?) {
+        GAPIAppVersion.saveOverride(version)
+        gapiAppVersionOverride = GAPIAppVersion.override(for: version)
     }
 
     func fetchBillDetail(for entry: BillSummaryResponse.BillEntry) async throws -> BillDetailResponse {

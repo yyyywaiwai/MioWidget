@@ -9,20 +9,25 @@ enum MyIIJmioAPIError: LocalizedError {
         case .invalidSession: "MyIIJmio GAPI の認証セッションが無効です"
         case .invalidURL(let path): "MyIIJmio GAPI のURLが無効です: \(path)"
         case .invalidResponse: "MyIIJmio GAPI のレスポンスを解釈できませんでした"
-        case .forcedUpdate: "MyIIJmio GAPI が公式アプリの更新を要求しています"
+        case .forcedUpdate: "MyIIJmio GAPI が公式アプリの更新を要求しています。設定の「アプリバージョン」で最新のバージョンを設定してください"
         case .httpError(let code): "MyIIJmio GAPI がHTTP \(code)を返しました"
         }
     }
 }
 
 final class MyIIJmioAPIClient {
-    static let officialAppVersion = "3.2.5"
     private let http: GAPIHTTPClient
     private let persistSession: Bool
+    private let fixedAppVersion: String?
 
-    init(debugResponsesEnabled: Bool = true, persistSession: Bool = true, session: URLSession? = nil) {
+    /// 設定の変更を次回ログインから反映するため、生成時ではなくログイン時に読む。
+    var appVersion: String { fixedAppVersion ?? GAPIAppVersion.current }
+
+    init(debugResponsesEnabled: Bool = true, persistSession: Bool = true, session: URLSession? = nil,
+         appVersion: String? = nil) {
         http = GAPIHTTPClient(debugResponsesEnabled: debugResponsesEnabled, session: session)
         self.persistSession = persistSession
+        fixedAppVersion = appVersion
     }
 
     func clearPersistedSession() { try? AppGroup.session.delete() }
@@ -35,9 +40,11 @@ final class MyIIJmioAPIClient {
     }
 
     func session(for credentials: Credentials?) async throws -> MyIIJmioSession {
+        let version = appVersion
         guard let credentials else {
             guard let stored = try AppGroup.session.load(), !stored.token.isEmpty else { throw MyIIJmioAPIError.invalidSession }
-            guard stored.appVersion == Self.officialAppVersion else {
+            // バージョンを変更した後は、保存済みの資格情報で再ログインさせる。
+            guard stored.appVersion == version else {
                 clearPersistedSession()
                 throw MyIIJmioAPIError.invalidSession
             }
@@ -46,11 +53,11 @@ final class MyIIJmioAPIClient {
         guard credentials.isComplete else { throw MyIIJmioAPIError.invalidCredentials }
         let body = ["loginId": credentials.mioId, "password": credentials.password]
         let response: GAPILoginResponse = try await http.request(
-            path: "/token", method: "POST", authorization: "appVersion=\(Self.officialAppVersion)", body: body
+            path: "/token", method: "POST", authorization: "appVersion=\(version)", body: body
         )
         guard !response.token.isEmpty, !response.mioId.isEmpty else { throw MyIIJmioAPIError.invalidResponse }
         let session = MyIIJmioSession(token: response.token, mioId: response.mioId, contractorName: response.contractorName,
-                                      appVersion: Self.officialAppVersion, createdAt: Date())
+                                      appVersion: version, createdAt: Date())
         if persistSession {
             try Task.checkCancellation()
             try AppGroup.session.save(session)
@@ -140,8 +147,9 @@ final class MyIIJmioAPIClient {
         try await http.get(path: path, authorization: authorization(session), query: query, forceUpdate: forceUpdate)
     }
 
+    /// トークンは発行時のバージョンと組で送る。
     private func authorization(_ session: MyIIJmioSession) -> String {
-        "Bearer \(session.token),appVersion=\(Self.officialAppVersion)"
+        "Bearer \(session.token),appVersion=\(session.appVersion)"
     }
 }
 

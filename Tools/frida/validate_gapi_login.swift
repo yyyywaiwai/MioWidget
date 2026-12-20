@@ -77,7 +77,7 @@ enum ValidateGAPILogin {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(
-            "appVersion=\(MyIIJmioAPIClient.officialAppVersion)",
+            "appVersion=\(GAPIAppVersion.defaultValue)",
             forHTTPHeaderField: "Authorization"
         )
         request.httpBody = try JSONEncoder().encode(LoginRequest(loginId: loginId, password: password))
@@ -103,7 +103,7 @@ enum ValidateGAPILogin {
             token: loginResponse.token,
             mioId: loginResponse.mioId,
             contractorName: loginResponse.contractorName,
-            appVersion: MyIIJmioAPIClient.officialAppVersion,
+            appVersion: GAPIAppVersion.defaultValue,
             createdAt: Date()
         )
     }

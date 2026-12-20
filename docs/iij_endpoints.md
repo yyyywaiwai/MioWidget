@@ -9,7 +9,7 @@ MioWidget のログイン先は GAPI のみ。通常の更新は GAPI で完結�
 
 ### 認証
 
-`POST /token` に `Authorization: appVersion=3.2.5` を付け、次の JSON を送る。
+`POST /token` に `Authorization: appVersion=3.3.2` を付け、次の JSON を送る。
 
 ```json
 {
@@ -21,13 +21,15 @@ MioWidget のログイン先は GAPI のみ。通常の更新は GAPI で完結�
 ログインに成功すると `mioId` と `token` が返る。`contractorName` は省略される場合がある。認証が必要なリクエストには次のヘッダーを付ける。
 
 ```http
-Authorization: Bearer <token>,appVersion=3.2.5
+Authorization: Bearer <token>,appVersion=3.3.2
 Accept: application/json
 Content-Type: application/json
 Cache-Control: no-store
 ```
 
 MioWidget は保存済みのトークンを使い、HTTP 401・403 で再ログインする。HTTP 505 はアプリの更新要求を示す。
+
+`appVersion` の既定値は `GAPIAppVersion.defaultValue`（現在は `3.3.2`）。設定の「アプリバージョン」で上書きでき、App Store の公開情報（`GET https://itunes.apple.com/lookup?id=1574157265&country=jp` の結果のうち、`bundleId` が `jp.ad.iij.my-iijmio` のものの `version`）から最新版を取得して設定することもできる。保存済みトークンの発行時と設定のバージョンが異なる場合は、次の更新時に保存済みの資格情報で再ログインする。
 
 ### 通常の更新で使う API
 

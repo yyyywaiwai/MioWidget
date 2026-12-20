@@ -8,7 +8,9 @@ final class GAPIHTTPClientTests: XCTestCase {
     func testFullRefresh_PreservesGAPISequenceAndForceUpdateScope() async throws {
         let names = ["lineInfo", "dataTraffic", "contract", "usageFee", "pastDataTraffic-hdc", "pastDataTraffic-hdd"]
         let stub = try HTTPStub([token] + names.map { .data(try gapiFixture($0)) })
-        let payload = try await stub.gapi.fetchAll(credentials: fixtureCredentials, forceUpdate: true)
+        let client = MyIIJmioAPIClient(debugResponsesEnabled: false, persistSession: false, session: stub.session,
+                                       appVersion: "9.8.7")
+        let payload = try await client.fetchAll(credentials: fixtureCredentials, forceUpdate: true)
         XCTAssertEqual(payload.top.serviceInfoList.map(\.id), ["hdu00000001", "hdu00000002"])
         XCTAssertNil(payload.thirtyDayUsage, "Normal refresh must not request the legacy history table")
 
@@ -21,7 +23,7 @@ final class GAPIHTTPClientTests: XCTestCase {
         XCTAssertEqual(body, ["loginId": "fixture-id", "password": "fixture-password"])
         let headers = ["Cache-Control": "no-store", "Accept": "application/json", "Content-Type": "application/json",
                        "charset": "utf-8", "timeout": "45000"]
-        let version = "appVersion=\(MyIIJmioAPIClient.officialAppVersion)"
+        let version = "appVersion=9.8.7"
         for request in requests {
             let path = request.url?.path
             let auth = path == "/token" ? version : "Bearer fixture-token," + version
@@ -131,7 +133,9 @@ final class HTTPStub {
     let session: URLSession
     var requests: [URLRequest] { Self.lock.withLock { Self.scripts[id]?.requests ?? [] } }
     var urls: [String] { requests.compactMap { $0.url?.absoluteString } }
-    var gapi: MyIIJmioAPIClient { .init(debugResponsesEnabled: false, persistSession: false, session: session) }
+    var gapi: MyIIJmioAPIClient {
+        .init(debugResponsesEnabled: false, persistSession: false, session: session, appVersion: GAPIAppVersion.defaultValue)
+    }
     var http: GAPIHTTPClient { .init(debugResponsesEnabled: false, session: session) }
     var member: MemberSiteClient { .init(session: session) }
 
