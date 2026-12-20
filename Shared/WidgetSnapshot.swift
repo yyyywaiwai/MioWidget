@@ -1,6 +1,16 @@
 import Foundation
 
-enum WidgetKind { static let remainingData = "RemainingDataWidget" }
+enum WidgetKind {
+    static let remainingData = "RemainingDataWidget"
+    static let highSpeed = "MioHighSpeedWidget"
+    static let announcements = "MioAnnouncementsWidget"
+}
+
+enum WidgetHighSpeedState: Equatable {
+    case unavailable, refreshing, failed, unknown
+    case rateLimited(until: Date)
+    case current(Bool)
+}
 
 /// 日別は MB、月別は GB、請求は円。欠測と実測の 0 は区別する。
 struct WidgetSample: Identifiable, Codable, Equatable {
@@ -29,6 +39,8 @@ struct WidgetServiceSnapshot: Identifiable, Codable, Equatable {
     let serviceName: String
     let phoneSuffix: String?
     let totalCapacityGB, remainingGB: Double?
+    var highSpeedEnabled: Bool?
+    var highSpeedRetryAfter: Date?
     var remainingFetchedAt: Date?
     var todayFetchedAt: Date?
     var dailyFetchedAt: Date?
@@ -56,11 +68,13 @@ struct WidgetServiceSnapshot: Identifiable, Codable, Equatable {
 
 struct WidgetSnapshot: Codable, Equatable {
     let fetchedAt: Date
-    let services: [WidgetServiceSnapshot]
+    private(set) var services: [WidgetServiceSnapshot]
     var bills: [WidgetSample] = []
     var historyFetchedAt: Date?
     private(set) var refreshStartedAt: Date?
     private(set) var successUntil: Date?
+    var failedHighSpeedLineIDs: Set<String>?
+    var highSpeedChangedAt: Date?
 
     func selectedServices(ids: [String], limit: Int) -> [WidgetServiceSnapshot] {
         var seen = Set<String>()
@@ -69,6 +83,46 @@ struct WidgetSnapshot: Codable, Equatable {
             return services.first { $0.id == id }
         }
         return Array((selected.isEmpty ? services : selected).prefix(max(0, limit)))
+    }
+
+    // 表示用の選択と違い、指定した回線が消えていても別の回線には切り替えない。
+    func highSpeedService(id: String?) -> WidgetServiceSnapshot? {
+        guard let id = id ?? services.first?.id, !id.isEmpty else { return nil }
+        let matches = services.filter { $0.id == id }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    func highSpeedState(for lineID: String, at date: Date) -> WidgetHighSpeedState {
+        guard let line = highSpeedService(id: lineID) else { return .unavailable }
+        if isRefreshing(at: date) { return .refreshing }
+        if let deadline = line.highSpeedRetryAfter, date < deadline {
+            return .rateLimited(until: deadline)
+        }
+        if failedHighSpeedLineIDs?.contains(lineID) == true { return .failed }
+        guard let enabled = line.highSpeedEnabled else { return .unknown }
+        return .current(enabled)
+    }
+
+    static let highSpeedRetryInterval: TimeInterval = 60
+
+    mutating func recordHighSpeedFailure(for lineID: String, error: Error, at date: Date) {
+        guard highSpeedService(id: lineID) != nil,
+              let index = services.firstIndex(where: { $0.id == lineID }) else { return }
+        if case HighSpeedError.tooFrequent = error {
+            // 切替が明示的に拒否された場合だけ、待ち時間の後に元のスイッチに戻す。
+            services[index].highSpeedRetryAfter = date.addingTimeInterval(Self.highSpeedRetryInterval)
+        } else {
+            // 通信断などで変更結果が不明なときは、再取得するまで切り替えない。
+            failedHighSpeedLineIDs = (failedHighSpeedLineIDs ?? []).union([lineID])
+        }
+    }
+
+    // 末尾4桁が同じ複数回線を、狭い表示でも取り違えないようにする。
+    func shortLineName(for service: WidgetServiceSnapshot) -> String {
+        if let suffix = service.phoneSuffix, !services.contains(where: { $0.id != service.id && $0.phoneSuffix == suffix }) {
+            return suffix
+        }
+        return "回線\(service.number)"
     }
 
     func showsSuccess(at date: Date) -> Bool { successUntil.map { $0 > date } ?? false }
@@ -82,8 +136,16 @@ struct WidgetSnapshot: Codable, Equatable {
         return (0..<Self.refreshTimeout).contains(date.timeIntervalSince(refreshStartedAt))
     }
 
+    func ownsRefresh(startedAt: Date, at date: Date) -> Bool {
+        refreshStartedAt == startedAt && isRefreshing(at: date)
+    }
+
     func canSkipAutomaticRefresh(at date: Date) -> Bool {
-        isRefreshing(at: date) || (!services.isEmpty && (0..<60).contains(date.timeIntervalSince(fetchedAt)))
+        if isRefreshing(at: date) { return true }
+        // 切替直後の全ウィジェットの再描画で、変更前のサーバーキャッシュを取得しない。
+        return !services.isEmpty && [fetchedAt, highSpeedChangedAt].compactMap { $0 }.contains {
+            (0..<60).contains(date.timeIntervalSince($0))
+        }
     }
 
     func updatingRefreshStart(_ date: Date?) -> Self {
@@ -127,5 +189,7 @@ extension WidgetSnapshot {
         // 旧 isRefreshing は開始時刻がないので引き継がない。
         refreshStartedAt = try values.decodeIfPresent(Date.self, forKey: .refreshStartedAt)
         successUntil = try values.decodeIfPresent(Date.self, forKey: .successUntil)
+        failedHighSpeedLineIDs = try values.decodeIfPresent(Set<String>.self, forKey: .failedHighSpeedLineIDs)
+        highSpeedChangedAt = try values.decodeIfPresent(Date.self, forKey: .highSpeedChangedAt)
     }
 }

@@ -6,7 +6,7 @@ struct BillSummaryList: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        let entries = bill.billList.prefix(12)
+        let entries = bill.billList
         VStack(alignment: .leading, spacing: 0) {
             Text("請求履歴").font(.headline.bold())
                 .accessibilityAddTraits(.isHeader)

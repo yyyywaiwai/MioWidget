@@ -13,6 +13,7 @@ esac
 python3 Tests/test_shared_source_links.py
 swift test --package-path Tools/IIJFetcher
 python3 Tests/test_usage_chart_lifecycle.py
+python3 Tests/test_usage_refresh_actions.py
 git diff --check
 
 if ! xcodebuild -project MioWidget.xcodeproj -scheme MioWidget -configuration "$CONFIGURATION" > build.log 2>&1; then

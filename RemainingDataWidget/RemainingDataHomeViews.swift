@@ -34,18 +34,25 @@ extension RemainingDataPresentation {
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: small && entry.showsHighSpeedToggle ? 4 : 6) {
             let compactLine = small && content == .balance ? series.first?.service : nil
-            if compactLine == nil {
-                let accent = content == .balance ? entry.accentColors.monthlyChart : palette
-                Image(systemName: content.icon)
-                    .foregroundStyle(LinearGradient(colors: accent.chartGradient, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .widgetAccentable()
-                    .accessibilityHidden(true)
+            let billingSwitch = entry.showsHighSpeedToggle && content == .billing && entry.snapshot?.services.isEmpty == false
+            if entry.showsHighSpeedToggle, let service = compactLine {
+                speedToggle(service, style: .withLine)
+            } else if small && billingSwitch {
+                billingSpeedToggle
+            } else {
+                if compactLine == nil {
+                    let accent = content == .balance ? entry.accentColors.monthlyChart : palette
+                    Image(systemName: content.icon)
+                        .foregroundStyle(LinearGradient(colors: accent.chartGradient, startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .widgetAccentable()
+                        .accessibilityHidden(true)
+                }
+                let title = compactLine.map(lineName) ?? (small ? content.compactTitle : content.title)
+                Text(small && isRefreshing && !series.isEmpty ? "更新中" : title)
+                    .font(.system(size: small ? 13 : 15, weight: .bold))
             }
-            let title = compactLine.map(lineName) ?? (small ? content.compactTitle : content.title)
-            Text(small && isRefreshing && !series.isEmpty ? "更新中" : title)
-                .font(.system(size: small ? 13 : 15, weight: .bold))
             Spacer(minLength: 0)
             if !small, let snapshot = entry.snapshot, !series.isEmpty {
                 Group {
@@ -60,8 +67,15 @@ extension RemainingDataPresentation {
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
             }
+            if !small && billingSwitch {
+                billingSpeedToggle
+            }
             refreshButton
         }
+    }
+
+    private var billingSpeedToggle: some View {
+        WidgetHighSpeedToggle(snapshot: entry.snapshot, date: entry.date, lineID: entry.lineIDs.first)
     }
 
     private func updateTime(_ snapshot: WidgetSnapshot) -> String {
@@ -115,7 +129,7 @@ extension RemainingDataPresentation {
     // 横長の2回線表示。カードを入れ子にせず、中央の罫線だけで回線を分ける。
     @ViewBuilder private func column(_ item: WidgetSeries) -> some View {
         if content == .balance, let service = item.service {
-            VStack(spacing: 5) {
+            VStack(spacing: entry.showsHighSpeedToggle ? 3 : 5) {
                 lineLabel(service)
                 HStack(spacing: 6) {
                     ring(service, size: 44)
@@ -204,8 +218,31 @@ extension RemainingDataPresentation {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func lineLabel(_ service: WidgetServiceSnapshot) -> some View {
-        Text(lineName(service)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+    @ViewBuilder private func lineLabel(_ service: WidgetServiceSnapshot) -> some View {
+        if entry.showsHighSpeedToggle {
+            HStack(spacing: 4) {
+                ViewThatFits(in: .horizontal) {
+                    if series.count == 1 { Text(lineName(service)) }
+                    Text(shortLineName(service))
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.secondary)
+                speedToggle(service)
+            }
+        } else {
+            Text(lineName(service)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func shortLineName(_ service: WidgetServiceSnapshot) -> String {
+        entry.snapshot?.shortLineName(for: service) ?? lineName(service)
+    }
+
+    private func speedToggle(_ service: WidgetServiceSnapshot, style: WidgetHighSpeedToggle.Style = .compact) -> some View {
+        // 表示用に先頭回線へフォールバックしても、操作は構成で指定された回線に限る。
+        let selected = entry.lineIDs.isEmpty || entry.lineIDs.contains(service.id)
+        return WidgetHighSpeedToggle(snapshot: entry.snapshot, date: entry.date,
+                                     lineID: selected ? service.id : "", style: style)
     }
 
     private func balance(_ service: WidgetServiceSnapshot, size: CGFloat) -> some View {

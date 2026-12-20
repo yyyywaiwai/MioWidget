@@ -23,7 +23,7 @@ struct DebugToolsView: View {
         Section("レスポンス") {
             if model.responses.isEmpty {
                 EmptyLogRow(title: "まだ記録がありません",
-                            message: "最新取得を実行すると API / スクレイピングレスポンスがここに保存されます。", compact: true)
+                            message: "最新取得を実行すると、認証トークンを除くGAPIの応答がここに保存されます。", compact: true)
             }
             ForEach(model.responses) { record in
                 NavigationLink { DebugResponseDetailView(record: record) } label: {
@@ -32,25 +32,6 @@ struct DebugToolsView: View {
             }
             clearButton("レスポンスログをクリア", prompt: "レスポンスログを削除しますか?", action: DebugResponseStore.shared.clear)
                 .disabled(model.responses.isEmpty)
-        }
-        Section("セッションCookie") {
-            if model.cookies.isEmpty {
-                Text("保存されている Cookie はありません").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(model.cookies, id: \.self) { cookie in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(cookie.name).font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text(cookie.domain).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let expiry = cookie.expiresDate {
-                        Text("有効期限: \(expiry.debugTime)").font(.caption2).foregroundStyle(.secondary)
-                    }
-                    Text(cookie.value).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).lineLimit(nil)
-                }
-                .padding(.vertical, 4)
-            }
         }
     }
 

@@ -54,7 +54,47 @@ struct UsageListTab: View {
         let payload = viewModel.payload
         switch period {
         case .monthly: services(payload?.monthlyUsage ?? [], for: period)
-        case .daily: services(payload?.dailyUsageWithHistory ?? [], for: period)
+        case .daily:
+            if let payload {
+                historyButton(hasHistory: payload.thirtyDayUsage?.isEmpty == false)
+            }
+            services(payload?.dailyUsageWithHistory ?? [], for: period)
+        }
+    }
+
+    @ViewBuilder private func historyButton(hasHistory: Bool) -> some View {
+        let loading = viewModel.state.isLoadingHistory
+        let label = HStack(spacing: AppSpacing.md) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text(loading ? "30日表を取得中…" : hasHistory ? "30日表を更新" : "30日表を取得")
+                    .font(.headline).foregroundStyle(.tint)
+                Text("会員サイトから手動で取得します。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if loading {
+                ProgressView()
+            } else {
+                Image(systemName: hasHistory ? "arrow.clockwise" : "arrow.down.circle")
+                    .font(.title2).foregroundStyle(.tint).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, AppSpacing.xl)
+        .padding(.vertical, AppSpacing.lg)
+        .cardSurface()
+        .contentShape(Rectangle())
+
+        if loading {
+            label.accessibilityElement(children: .combine)
+        } else {
+            Button {
+                Task { await viewModel.refresh(.history) }
+            } label: {
+                label
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.state.isLoading)
         }
     }
 

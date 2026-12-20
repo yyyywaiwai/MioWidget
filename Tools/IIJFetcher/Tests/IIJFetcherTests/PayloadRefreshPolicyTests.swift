@@ -53,4 +53,18 @@ final class PayloadRefreshPolicyTests: XCTestCase {
         XCTAssertEqual(result.dailyUsageWithHistory, fresh.dailyUsage)
         XCTAssertNil(PayloadRefreshPolicy.retainingHistory(in: fresh, from: nil).thirtyDayUsage)
     }
+
+    func testConcurrentHighSpeedChange_OnlyProtectsChangedLineDuringOlderFetch() throws {
+        let data = try JSONDecoder().decode(GAPIDataTrafficResponse.self, from: gapiFixture("dataTraffic"))
+        var cached = fixturePayload(at: now, top: MyIIJmioPayloadMapper.top(dataTraffic: data))
+        let previous = try XCTUnwrap(WidgetSnapshot(payload: cached))
+        var fetched = cached
+        // 取得中にウィジェットから1回線目を変更。2回線目は今回の通信で新しい設定が届く。
+        cached.top.serviceInfoList[0].highSpeedEnabled = false
+        fetched.top.serviceInfoList[1].highSpeedEnabled = false
+        let result = PayloadRefreshPolicy.retainingHistory(in: fetched, from: cached, beforeSwitch: previous)
+        XCTAssertEqual(result.top.serviceInfoList.map(\.highSpeedEnabled), [false, false])
+        let later = PayloadRefreshPolicy.retainingHistory(in: fetched, from: cached)
+        XCTAssertEqual(later.top.serviceInfoList.map(\.highSpeedEnabled), [true, false])
+    }
 }

@@ -6,6 +6,7 @@ extension WidgetSnapshot {
         case full
         case traffic([DailyUsageService])
         case thirtyDays(Date)
+        case highSpeed(String, Date)
     }
 
     init?(payload: AggregatePayload, fallback: WidgetSnapshot? = nil, update: UsageUpdate = .full) {
@@ -22,6 +23,9 @@ extension WidgetSnapshot {
         case .thirtyDays(let date):
             receivedAt = date
             fresh = payload.thirtyDayUsage ?? []
+        case .highSpeed(_, let date):
+            receivedAt = date
+            fresh = []
         }
         let labels = WidgetSample.labels(endingAt: receivedAt, daily: true)
         let days = Set(labels)
@@ -29,6 +33,8 @@ extension WidgetSnapshot {
         let daily = payload.dailyUsageWithHistory
         let services = payload.top.serviceInfoList.enumerated().map { index, service in
             let previous = fallback?.services.first { $0.id == service.id }
+            var retryAfter = previous?.highSpeedRetryAfter.flatMap { $0 > receivedAt ? $0 : nil }
+            if case .highSpeed(let id, _) = update, id == service.id { retryAfter = nil }
             // 同じ回線の実測値だけで補い、容量が不明なときは残量から割合を推定しない。
             let measured = service.remainingDataGB.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
             let remaining = measured ?? previous?.remainingGB
@@ -47,6 +53,8 @@ extension WidgetSnapshot {
             return WidgetServiceSnapshot(
                 id: service.id, number: index + 1, serviceName: service.displayPlanName, phoneSuffix: service.phoneSuffix,
                 totalCapacityGB: total, remainingGB: remaining,
+                highSpeedEnabled: service.highSpeedEnabled,
+                highSpeedRetryAfter: retryAfter,
                 remainingFetchedAt: remaining == nil ? nil : remainingDate,
                 todayFetchedAt: todayDate,
                 dailyFetchedAt: usage.isEmpty ? nil : (supplied.isEmpty ? previous?.dailyFetchedAt : receivedAt),
@@ -67,6 +75,17 @@ extension WidgetSnapshot {
         self.init(fetchedAt: payload.fetchedAt, services: services, bills: Array(bills.suffix(6)),
                   historyFetchedAt: payload.historyFetchedAt,
                   refreshStartedAt: activeStart, successUntil: fallback?.successUntil)
+        // 回線情報の再取得または対象回線の変更成功だけで、切替失敗の表示を解除する。
+        switch update {
+        case .thirtyDays:
+            failedHighSpeedLineIDs = fallback?.failedHighSpeedLineIDs
+            highSpeedChangedAt = fallback?.highSpeedChangedAt
+        case .highSpeed(let id, let date):
+            failedHighSpeedLineIDs = fallback?.failedHighSpeedLineIDs?.subtracting([id])
+            highSpeedChangedAt = date
+        case .full, .traffic:
+            break
+        }
     }
 
     private static func suppliedDays(for id: String, displayed: Set<String>, fresh: [DailyUsageService],

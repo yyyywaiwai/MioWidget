@@ -34,7 +34,7 @@ final class MyIIJmioAPIClient {
         }
     }
 
-    private func session(for credentials: Credentials?) async throws -> MyIIJmioSession {
+    func session(for credentials: Credentials?) async throws -> MyIIJmioSession {
         guard let credentials else {
             guard let stored = try AppGroup.session.load(), !stored.token.isEmpty else { throw MyIIJmioAPIError.invalidSession }
             guard stored.appVersion == Self.officialAppVersion else {
@@ -56,6 +56,38 @@ final class MyIIJmioAPIClient {
             try AppGroup.session.save(session)
         }
         return session
+    }
+
+    func frontToken(session: MyIIJmioSession) async throws -> String {
+        let response: GAPIFrontTokenResponse = try await get("/frontToken", session)
+        guard !response.token.isEmpty, response.mioId == nil || response.mioId == session.mioId else {
+            throw MyIIJmioAPIError.invalidResponse
+        }
+        return response.token
+    }
+
+    func setHighSpeed(enabled: Bool, line: TrafficSummary.ServiceInfo, session: MyIIJmioSession) async throws {
+        struct Change: Encodable {
+            let serviceCode, lineServiceCode: String
+            let couponStatus: Int
+        }
+        guard let code = line.serviceCode, !code.isEmpty, !line.id.isEmpty, line.highSpeedEnabled != nil else {
+            throw HighSpeedError.unavailable
+        }
+        let change = Change(serviceCode: code, lineServiceCode: line.id, couponStatus: enabled ? 1 : 0)
+        try Task.checkCancellation()
+        let result: GAPICouponResponse
+        do {
+            result = try await http.request(path: "/couponStatus", method: "POST",
+                                            authorization: authorization(session), body: change)
+        } catch MyIIJmioAPIError.httpError(429) {
+            throw HighSpeedError.tooFrequent
+        }
+        if result.statusCode == 429 { throw HighSpeedError.tooFrequent }
+        guard result.statusCode == 200, result.mioId == session.mioId, result.serviceCode == code,
+              result.lineServiceCode == line.id, result.couponStatus == change.couponStatus else {
+            throw HighSpeedError.unconfirmed
+        }
     }
 
     func fetchAll(credentials: Credentials?, forceUpdate: Bool = false) async throws -> AggregatePayload {
@@ -105,7 +137,38 @@ final class MyIIJmioAPIClient {
 
     private func get<Response: Decodable>(_ path: String, _ session: MyIIJmioSession, query: [URLQueryItem] = [],
                                            forceUpdate: Bool = false) async throws -> Response {
-        let authorization = "Bearer \(session.token),appVersion=\(Self.officialAppVersion)"
-        return try await http.get(path: path, authorization: authorization, query: query, forceUpdate: forceUpdate)
+        try await http.get(path: path, authorization: authorization(session), query: query, forceUpdate: forceUpdate)
+    }
+
+    private func authorization(_ session: MyIIJmioSession) -> String {
+        "Bearer \(session.token),appVersion=\(Self.officialAppVersion)"
+    }
+}
+
+enum HighSpeedError: LocalizedError {
+    case unavailable, unconfirmed, tooFrequent, updating
+
+    static let alertTitle = "高速データ通信切替エラー"
+
+    static func message(for error: Error) -> String {
+        switch error {
+        case WidgetRefreshError.missingCredentials, MyIIJmioAPIError.invalidCredentials, MyIIJmioAPIError.invalidSession:
+            "ログイン情報を確認し、もう一度ログインしてください。"
+        case is URLError:
+            "通信環境を確認し、高速通信の状態を再取得してください。"
+        case is DecodingError:
+            HighSpeedError.unconfirmed.localizedDescription
+        default:
+            error.localizedDescription
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: "この回線では高速通信を切り替えられません。最新の情報を取得してください。"
+        case .unconfirmed: "変更結果を確認できませんでした。最新の情報を取得してください。"
+        case .tooFrequent: "1分以上時間を空けてから再度お試しください。"
+        case .updating: "ウィジェットで更新中です。更新が終わってからもう一度お試しください。"
+        }
     }
 }

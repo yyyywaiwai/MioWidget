@@ -17,10 +17,6 @@ struct MainTabView: View {
             SettingsTab(viewModel: viewModel, hasCompletedOnboarding: $hasCompletedOnboarding,
                         presentOnboarding: presentOnboarding).tab(.settings, "gearshape")
         }
-        .task(id: selectedSection) {
-            guard selectedSection == .usage else { return }
-            await viewModel.refreshUsageHistory()
-        }
     }
 }
 

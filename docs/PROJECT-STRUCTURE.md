@@ -27,7 +27,7 @@ MioWidget/
 │   ├── AppLoadState.swift      # 待機・読み込み・失敗の区別
 │   └── RefreshCoordinator.swift # 更新の合流・直列化・セッション無効化
 └── Views/
-    ├── Root/MainTabView.swift  # タブ構成、利用量タブ進入時の履歴取得
+    ├── Root/MainTabView.swift  # タブ構成と選択
     ├── Onboarding/            # 初回設定と資格情報入力
     ├── Components/            # デザイン、チャート、スクリーンショット保護、フィードバック
     └── Tabs/
@@ -40,7 +40,7 @@ RemainingDataWidget/           # Provider、表示変換、サイズ別 View、�
 Shared/                        # API、モデル、ストレージ、更新方針、通知、時間計算
 Tools/IIJFetcher/               # CLI エントリ、本番ソースへのリンク、SwiftPM テスト
 Tools/validate.sh              # リポジトリの検証入口
-Tests/                         # ソースリンクとチャート復帰の構造テスト
+Tests/                         # 共有リンク、チャート復帰、操作経路の構造テスト
 docs/                          # API 仕様と設計資料
 .github/workflows/             # Discord 通知のみ
 ```
@@ -55,7 +55,7 @@ Xcode は `MioWidget/`、`Shared/`、`RemainingDataWidget/` をファイルシ�
 - `AppViewModel` は `@Observable` を使い、各タブが参照する値の変化を SwiftUI に伝えます。設定やログイン情報の編集には `@Bindable` を使います。
 - `AppLoadState` と取得済みの `payload` は別々に保持します。読み込み中や失敗時には直前のデータを表示し、ログアウト時には両方をリセットします。
 - `RefreshCoordinator` は実行中更新への合流と、目的が異なる更新の順序を管理します。ログアウト時に世代を変更し、進行中・待機中の旧処理を無効化します。
-- 設定画面は `AppViewModel` の各設定に `Binding` で接続します。変更があれば `didSet` で保存し、配色の変更時はウィジェットの再読み込みも要求します。
+- 設定画面は `AppViewModel` の各設定に `Binding` で接続します。変更があれば `didSet` で保存し、配色や高速通信スイッチの表示設定を変更したときは対象ウィジェットの再読み込みも要求します。
 
 ### タブとコンポーネント
 
@@ -63,10 +63,11 @@ Xcode は `MioWidget/`、`Shared/`、`RemainingDataWidget/` をファイルシ�
 | --- | --- |
 | Home | `HomeDashboardTab` が `DisplayPreferences.homeLineID` で回線カードと月別・日別グラフを絞り込む。選択した回線がなくなったときやログアウト時は全回線に戻す |
 | Usage | `UsageListTab` が幅に応じた配置と月別／日別選択を担当。`UsageServiceCard` と `UsageEntryRow` が `UsageEntry` を使って両期間を表示し、警告判定と期間切替はホームのグラフと共有 |
-| Billing | `BillingTabView` が配置とシート提示を担当。`BillingHighlightCard`、`BillingBarChart`、`BillSummaryList`、`BillDetailSheet` が責務を分担 |
+| Billing | `BillingTabView` が請求の取得先の切り替えと明細シートの表示を担当。`BillingHighlightCard`、`BillingBarChart`、`BillSummaryList`、`BillDetailSheet` が責務を分担 |
+| 共通の切り替え操作 | ホームと利用量の期間選択（`UsagePeriodSelector`）と、請求の取得先選択は `CapsuleSegmentSelector` を共有。取得処理は各タブで管理 |
 | Settings | `SettingsTab` が表示とプライバシーの設定を管理。配色は `ColorSettingsView`、通知は `UsageAlertSettingsSection`、ログアウトは `SettingsLogoutSection` が担当 |
 | 通知許可 | `UsageAlertSettingsSection` が許可の取得・照会と表示を担当 |
-| デバッグ | `DebugToolsViewModel` が画面表示・再読み込み時にキャッシュ・レスポンス・Cookie を読み取り、表示用に JSON を整形 |
+| デバッグ | `DebugToolsViewModel` が画面表示・再読み込み時にキャッシュとレスポンス を読み取り、表示用に JSON を整形 |
 
 タブの入口で必要な値を読み取り、カードや行には値または Binding を渡します。
 
@@ -79,7 +80,9 @@ Xcode は `MioWidget/`、`Shared/`、`RemainingDataWidget/` をファイルシ�
 | `Shared/GAPIResponseModels.swift` | GAPI レスポンスのデコードと回線の重複排除 |
 | `Shared/MyIIJmioPayloadMapper.swift` | DTO から `AggregatePayload`、回線、利用量、請求明細への変換 |
 | `Shared/IIJModels.swift` | アプリ／ウィジェットで使うドメインモデル |
-| `Shared/ThirtyDayUsageClient.swift` | 利用量タブ専用の30日表取得・会員サイトセッション |
+| `Shared/MemberSiteClient.swift` | GAPI の一時トークンを使った会員サイトへのログイン、30日表・請求の取得 |
+| `Shared/WebBilling.swift` | 会員サイトの請求一覧と明細の解析 |
+| `Shared/MioAnnouncementsClient.swift` | 認証不要のお知らせの取得、記事リンクの確認、30分間の共有キャッシュ |
 | `Shared/DataUsageParser.swift` | 月別・日別共通の `UsageService` と `UsageEntry`、30日表 HTML から数値モデルへの変換、日付・通信量の正規化 |
 | `Shared/DailyUsageMerger.swift` | 表の回線照合と GAPI 優先の統合 |
 | `Shared/Helpers/ChartDataBuilder.swift` | 表示用チャート点の集計、順序、日付ラベル |
@@ -111,12 +114,20 @@ WidgetRefreshService
 
 ### 30日履歴の更新
 
-`MainTabView` の利用量タブ進入 → `AppViewModel.refreshUsageHistory()` → `WidgetRefreshService.refreshUsageHistory()` → `ThirtyDayUsageClient` の経路で取得します。
+「利用量」→「日別」のボタンから `AppViewModel.refresh(.history)` → `WidgetRefreshService.refreshUsageHistory()` → `MemberSiteClient` の順に呼び出します。
 
 - 結果は `AggregatePayload.thirtyDayUsage` に保存し、GAPI の `dailyUsage` や取得日時と混同しません。
 - 表の取得前後でアカウントと回線構成を確認し、並行した GAPI 更新を古い payload で巻き戻さないよう、保存直前の最新 payload に履歴を反映します。
 - 通常更新、ウィジェット更新、データ取得ショートカットから表を再取得しません。
 - 表の取得失敗は、その時点の GAPI データを保持したままエラーとして扱います。
+
+### 会員サイトの請求・高速通信・お知らせ
+
+- 請求の「会員サイト（長期）」は `AppViewModel.webBill` にだけ保存します。ウィジェットとショートカットは引き続き GAPI の請求を参照します。会員サイトの明細は `billNoList` で区別します。
+- 30日表・請求一覧・明細は操作ごとに `/frontToken` を取得します。会員サイトの Cookie は一時セッション内でのみ使用し、トークンと会員サイトの応答はデバッグログに残しません。
+- 高速通信はアプリとウィジェットが共通の `WidgetRefreshService.setHighSpeed` を呼びます。応答の契約・回線・設定値が一致した場合だけ対象回線を更新し、利用量の取得時刻は進めません。
+- 切替制限（429）の場合、アプリは「高速データ通信切替エラー」と1分以上待つ旨を表示します。ウィジェットは対象回線の `highSpeedRetryAfter` まで残り時間を表示し、タイムラインでスイッチに戻します。自動再送はしません。通信断などで結果が不明な場合は、回線情報を再取得するまでウィジェットの操作を「再取得」に限定します。
+- お知らせはホームのベルから開く `MioAnnouncementsSheet` と専用ウィジェットから取得します。アカウント情報は送らず、公開データだけを `gapi.announcements.v1` に保存します。
 
 ### ストレージ
 
@@ -142,6 +153,7 @@ WidgetRefreshService
 | `Shared/AppGroup.swift` | スナップショットの保存・読み込み |
 | `Shared/WidgetTimelineSchedule.swift` | 次回更新要求、更新中・成功表示の期限、日本時間の午前0時の日付切り替え。WidgetKit 非依存 |
 | `Shared/WidgetRefreshCoordinator.swift` | 同じ拡張プロセス内で重なった自動更新の共有、失敗直後の再取得抑制 |
+| `Shared/WidgetUpdate.swift` | 高速通信の切り替えとウィジェットの手動更新で開始時刻を共有。期限切れや別の更新を検出した場合は高速通信の応答を保存しない |
 | `RemainingDataWidget/RemainingDataProvider.swift` | 更新結果／キャッシュから WidgetKit entry と timeline を構成 |
 | `RemainingDataWidget/RemainingDataPresentation.swift` | snapshot と設定から表示用の値を組み立て |
 | `RemainingDataWidget/RemainingDataHomeViews.swift` | Small／Medium／Large の表示。回線ごとのグラフを最大1／2／4件配置 |
@@ -149,10 +161,15 @@ WidgetRefreshService
 | `RemainingDataWidget/RemainingDataMeters.swift` | 残量リング、回線間で縦軸をそろえた棒グラフ |
 | `RemainingDataWidget/WidgetRefreshControls.swift` | ホーム画面用の更新操作・状態表示 |
 | `RemainingDataWidget/RefreshWidgetIntent.swift` | 手動更新とスナップショット状態の同期 |
-| `RemainingDataWidget/ConfigurationAppIntent.swift` | ウィジェットごとの表示データ、回線候補、配色の設定 |
-| `RemainingDataWidget/RemainingDataWidget.swift` | family の振り分けと Widget 定義 |
+| `RemainingDataWidget/ConfigurationAppIntent.swift` | ウィジェットごとの表示データ、回線候補、配色、高速通信スイッチの表示設定 |
+| `RemainingDataWidget/RemainingDataWidget.swift` | 3種類のウィジェットの登録とサイズ別の表示 |
+| `RemainingDataWidget/WidgetHighSpeedToggle.swift`、`SetWidgetHighSpeedIntent.swift` | 対象回線と切り替え先の指定、更新中・失敗時の表示 |
+| `RemainingDataWidget/MioHighSpeedWidget.swift` | ロック画面専用の高速通信切り替え |
+| `RemainingDataWidget/MioAnnouncementsWidget.swift` | ホーム画面でのお知らせの表示と記事へのリンク |
 
-自動更新間隔は `WidgetTimelineSchedule.refreshInterval` の30分です。これは WidgetKit に渡す再取得希望時刻であり、30分おきの実行保証ではありません。取得失敗時は保存済みの値を表示します。ロック画面はタップでアプリを開き、ホーム画面には更新インテントのボタンを残します。
+ホーム画面の高速通信スイッチは `DisplayPreferences.showsWidgetHighSpeedToggle`（初期値はオフ）に従います。個別に「表示」「非表示」を指定した場合はそちらを優先します。従来のロック画面表示はタップでアプリを開き、高速通信は表示設定の対象外の専用ウィジェットで切り替えます。
+
+自動更新間隔は `WidgetTimelineSchedule.refreshInterval` の30分です。これは WidgetKit に渡す再取得希望時刻であり、30分おきの実行保証ではありません。取得失敗時は保存済みの値を表示します。
 
 - 自動更新は取得から60秒未満のスナップショットを再利用し、同時要求は実行中の処理に合流します。失敗後15秒間は自動再試行を抑えます。手動更新は開始時刻を保存し、2分で更新中の扱いを終了します。古い処理の完了時には新しい更新の状態を消しません。
 - 残量・今日・日別グラフの取得時刻は回線別に保存します。残量だけの更新でキャッシュの当日値に新しい時刻を付けません。30日表の取得時は、表示期間内の値を補った場合だけ対応する時刻を進め、月別・請求用の `historyFetchedAt` は変更しません。
@@ -176,7 +193,7 @@ WidgetRefreshService
 4. **旧セッションの完了を採用しない。** ログアウト・アカウント変更後に進行中処理が UI や履歴を戻さないよう、世代・資格情報・回線構成の確認を維持します。
 5. **グラフの復帰を維持。** データ再構築だけでなく `onAppear` のアニメーション再開を残し、ホーム→別タブ→ホームの実表示を確認します。
 6. **通知は新しい値だけ。** 当日／当月の欠測と古い値を除外し、通知登録失敗とデータ取得失敗を区別します。
-7. **Widget の操作を変えない。** ロック画面はアプリ起動、ホーム画面は手動更新。自動更新の実行時刻を保証しません。
+7. **高速通信の対象回線を固定。** 選択回線が消えても別の回線に切り替え操作を送りません。自動更新の実行時刻を保証しません。
 8. **共有ソースのコピーを作らない。** CLI とテストは本番ファイルへの相対リンクで同期し、変更はリンク先の本番ファイルへ行います。
 9. **既存データと設定を保持。** 表示コンポーネントの分割でキャッシュキー・保存形式・通知許可・設定の永続化経路を変更しません。
 
@@ -188,10 +205,10 @@ Tools/validate.sh Debug
 Tools/validate.sh Release
 ```
 
-このスクリプトはソースリンク確認 → SwiftPM テスト → チャート復帰の構造テスト → `git diff --check` → 指定構成の `MioWidget` ビルドを順に実行します。ビルド詳細は `build.log` に保存します。署名設定や選択中の Xcode は実行環境側で整えてください。
+このスクリプトはソースリンク確認 → SwiftPM テスト → チャート復帰と操作経路の構造テスト → `git diff --check` → 指定構成の `MioWidget` ビルドを順に実行します。ビルド詳細は `build.log` に保存します。署名設定や選択中の Xcode は実行環境側で整えてください。
 
 - **SwiftPM テスト**: HTTP のモック応答、GAPI DTO・変換、30日表のパース／統合、更新調整、キャッシュ方針、チャート、通知候補・重複抑止、snapshot とタイムライン計算を検証します。IIJmio との実通信は行いません。
-- **構造テスト**: `Tests/test_shared_source_links.py` と `Tests/test_usage_chart_lifecycle.py`。ソースの結び付きや復帰処理の存在を確認し、画面描画の成功までは保証しません。
+- **構造テスト**: `Tests/test_shared_source_links.py`、`Tests/test_usage_chart_lifecycle.py`、`Tests/test_usage_refresh_actions.py`。ソースの結び付きや復帰処理の存在を確認し、画面描画の成功までは保証しません。
 - **ビルド**: アプリと拡張のコンパイルを確認します。インストール・起動・実通信・通知表示の証拠とは分けます。
 - **モック UI**: `MockPayloadProvider.credentials` を使い、専用シミュレータでホーム、利用量、請求明細、設定、タブ復帰を確認します。GAPI と通知判定は実行されません。
 - **実機・実アカウント**: ログイン、GAPI の値、30日表、App Group / Keychain 共有、ホーム画面の更新、ロック画面からの起動、通知、ショートカット出力を個別に確認します。非公開 API の現在の互換性はこの経路で確認します。

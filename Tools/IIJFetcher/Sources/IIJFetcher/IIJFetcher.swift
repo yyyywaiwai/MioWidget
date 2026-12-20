@@ -19,9 +19,9 @@ struct IIJFetcherCLI {
             }
             let credentials = Credentials(mioId: id, password: password)
             let client = MyIIJmioAPIClient(debugResponsesEnabled: false, persistSession: false)
-            let gapi = try await client.fetchAll(credentials: credentials, forceUpdate: true)
-            let daily = ThirtyDayUsageClient(debugResponsesEnabled: false)
-            let history = try await daily.fetchThirtyDays(retryingWith: credentials)
+            let session = try await client.session(for: credentials)
+            let gapi = try await client.fetchAll(session: session, forceUpdate: true)
+            let history = try await MemberSiteClient().fetchThirtyDays(frontToken: client.frontToken(session: session))
             let normalized = try DailyUsageMerger.match(history: history, lines: gapi.top.serviceInfoList)
             let merged = DailyUsageMerger.merge(history: normalized, current: gapi.dailyUsage)
             guard !gapi.top.serviceInfoList.isEmpty, !gapi.monthlyUsage.isEmpty,
@@ -30,6 +30,15 @@ struct IIJFetcherCLI {
             }
             // 個人情報・レスポンス本文は出力しない。
             print("GAPI_30D_OK lines=\(gapi.top.serviceInfoList.count) bills=\(gapi.bill.billList.count) details=\(gapi.billDetails.count) monthly=\(gapi.monthlyUsage.count) daily=\(merged.count) tableRows=\(history.map { $0.entries.count })")
+            let web = try await MemberSiteClient().fetchBillSummary(frontToken: client.frontToken(session: session))
+            if let oldest = web.billList.last {
+                let detail = try await MemberSiteClient().fetchBillDetail(frontToken: client.frontToken(session: session),
+                                                                         entry: oldest)
+                guard !detail.sections.isEmpty else { throw MemberSiteError.invalidResponse }
+                print("WEB_BILL_OK bills=\(web.billList.count) oldestDetailSections=\(detail.sections.count)")
+            } else {
+                print("WEB_BILL_OK bills=0")
+            }
         } catch {
             fputs("FETCH_FAILED: \(error.localizedDescription)\n", stderr)
             exit(1)

@@ -37,6 +37,18 @@ struct GAPILoginResponse: Decodable {
     let contractorName: String?
 }
 
+struct GAPIFrontTokenResponse: Decodable {
+    let mioId: String?
+    let token: String
+}
+
+struct GAPICouponResponse: Decodable {
+    // エラー応答では回線情報がない場合もある。成功時は全項目を送信値と照合する。
+    let mioId, serviceCode, lineServiceCode: String?
+    @GAPIScalar var couponStatus: Int?
+    @GAPIScalar var statusCode: Int?
+}
+
 struct GAPILineInfoResponse: Decodable {
     let mioId: String?
     let lineInfo: GAPILines<GAPILineInfoLine>

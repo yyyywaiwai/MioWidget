@@ -14,13 +14,21 @@ struct MyIIJmioSession: Codable, Equatable {
 
 /// GAPIの回線IDと数値を正本にする。会員サイトのクーポン連番は使用しない。
 struct TrafficSummary: Codable {
-    let serviceInfoList: [ServiceInfo]
+    var serviceInfoList: [ServiceInfo]
+
+    func switchableLine(id: String) -> ServiceInfo? {
+        let matches = serviceInfoList.filter { $0.id == id }
+        guard !id.isEmpty, matches.count == 1, let line = matches.first,
+              line.serviceCode?.isEmpty == false, line.highSpeedEnabled != nil else { return nil }
+        return line
+    }
 
     struct ServiceInfo: Codable, Identifiable {
         let id: String
         let serviceCode, groupServiceCode: String?
         let totalCapacity, remainingDataGB: Double?
         let planName, phoneNo: String?
+        var highSpeedEnabled: Bool?
         var displayPlanName: String { planName ?? "未設定プラン" }
         var planSummary: String {
             guard let totalCapacity else { return displayPlanName }
@@ -45,6 +53,7 @@ struct BillSummaryResponse: Codable {
         let billingNumber, month: String?
         let totalAmount: Int?
         let isUnpaid: Bool?
+        var billNoList: [String]?
         var id: String { billingNumber ?? month ?? "unknown" }
         var formattedMonth: String { month.map { "\($0.prefix(4))年\($0.suffix(2))月" } ?? "-" }
 
@@ -102,7 +111,7 @@ struct ServiceStatusResponse: Codable {
 
 struct AggregatePayload: Codable {
     let fetchedAt, historyFetchedAt: Date
-    let top: TrafficSummary
+    var top: TrafficSummary
     let bill: BillSummaryResponse
     let serviceStatus: ServiceStatusResponse
     let monthlyUsage: [MonthlyUsageService]

@@ -16,6 +16,10 @@ struct WidgetTimelineSchedule {
         if snapshot.isRefreshing(at: now), let deadline = snapshot.refreshDeadline {
             transitions.insert(deadline)
         }
+        // 再試行できる時刻に表示だけを戻す。切り替え要求は自動送信しない。
+        for deadline in snapshot.services.compactMap(\.highSpeedRetryAfter) where deadline > now {
+            transitions.insert(deadline)
+        }
         // 次の通信が遅れても、日本時間の午前0時で「今日」と日別グラフを切り替える。
         if !snapshot.services.isEmpty, let midnight = UsageDateLabel.calendar.dateInterval(of: .day, for: now)?.end {
             transitions.insert(midnight)

@@ -3,11 +3,12 @@ import SwiftUI
 struct ServiceUsageRing: View {
     let ratio: Double
     let colors: [Color]
-    @ScaledMetric(relativeTo: .title2) private var diameter: CGFloat = 92
+    let compact: Bool
+    @ScaledMetric(relativeTo: .title2) private var diameter: CGFloat = 70
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let size = min(diameter, 156)
+        let size = min(diameter, compact ? 58 : 156)
         let width = size * 0.105
         let percent = ratio.formatted(.percent.precision(.fractionLength(0)))
         ZStack {

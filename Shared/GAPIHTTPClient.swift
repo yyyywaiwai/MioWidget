@@ -44,7 +44,7 @@ final class GAPIHTTPClient {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw MyIIJmioAPIError.invalidResponse }
         func record(_ title: String, pretty: Bool = false) {
-            guard path != "/token" else { return }
+            guard path != "/token", path != "/frontToken" else { return }
             debugStore?.appendResponse(title: title, path: path, category: .api,
                                        rawText: DebugPrettyFormatter.utf8String(from: data),
                                        formattedText: pretty ? DebugPrettyFormatter.prettyJSON(from: data) : nil)

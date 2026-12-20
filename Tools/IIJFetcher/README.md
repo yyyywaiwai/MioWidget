@@ -1,8 +1,8 @@
 # IIJFetcher
 
-アプリと同じ GAPI クライアント・30 日表クライアント・モデル・マージ処理を使う実通信検証 CLI と、共有ロジックのテスト用 Swift Package です。
-アプリ／Widget の通常更新は GAPI のみで、30 日表は利用量タブを開いた時だけ取得します。CLI は両経路をまとめて検証します。
-旧会員サイトの残量・請求・契約・月次取得や旧 CLI モードは削除済みです。
+アプリと同じクライアントを使う実通信検証 CLI と、共有ロジックをテストする Swift Package です。
+通常の更新は GAPI だけで行います。アプリでは30日表と長期の請求を手動で取得します。
+CLI は GAPI の更新に加え、一時トークンによる会員サイトへのログイン、30日表、請求一覧と最も古い月の明細を確認します。高速通信の設定は変更しません。
 
 ## ソースの共有方針
 
@@ -18,7 +18,10 @@
 | HTTP transport・ステータスエラー処理 | `Shared/GAPIHTTPClient.swift` |
 | GAPI レスポンスのデコード | `Shared/GAPIResponseModels.swift` |
 | アプリ用ペイロードへの変換 | `Shared/MyIIJmioPayloadMapper.swift` |
-| 30 日表の取得・解析・GAPI データとのマージ | `Shared/ThirtyDayUsageClient.swift`、`DataUsageParser.swift`、`DailyUsageMerger.swift` |
+| 会員サイトのシングルサインオンと取得 | `Shared/MemberSiteClient.swift` |
+| 30日表の解析と GAPI データとの統合 | `Shared/DataUsageParser.swift`、`DailyUsageMerger.swift` |
+| 会員サイトの請求一覧と明細の解析 | `Shared/WebBilling.swift` |
+| 公開のお知らせとキャッシュ | `Shared/MioAnnouncementsClient.swift` |
 | 更新時のキャッシュ再利用・履歴保持方針 | `Shared/PayloadRefreshPolicy.swift` |
 | 同時更新の集約・待機・セッション切替 | `MioWidget/ViewModel/RefreshCoordinator.swift` |
 | チャートデータ集計・表示範囲・選択状態 | `Shared/Helpers/ChartDataBuilder.swift` |
@@ -47,7 +50,7 @@ Tools/validate.sh Release
 
 1. `Tests/test_shared_source_links.py`：本番ソースへのリンクと参照先を検査。
 2. `swift test --package-path Tools/IIJFetcher`：下記のネットワーク不要テストを実行。
-3. `Tests/test_usage_chart_lifecycle.py`：月別・日別グラフの再表示処理をソース構造から検査。
+3. `Tests/test_usage_chart_lifecycle.py` と `Tests/test_usage_refresh_actions.py`：グラフの再表示、30日表の手動取得と高速通信の対象回線を検査。
 4. `git diff --check`：差分の空白エラーを検査。
 5. `xcodebuild -project MioWidget.xcodeproj -scheme MioWidget -configuration Debug` または `Release`：アプリと Widget をビルドし、標準出力・標準エラーをルートの `build.log` に保存。
 
@@ -60,7 +63,7 @@ Tools/validate.sh Release
 | --- | --- |
 | 純粋な変換・解析 | 回線 ID、GAPI 数値と欠落フィールド、請求詳細、30 日表、日付正規化、GAPI 優先マージ、共有契約の重複排除 |
 | 更新・保存方針 | 履歴再利用期限、回線変更時のマージ、表の分離保存、旧キャッシュの拒否 |
-| モック通信 | GAPI のリクエスト順序・クエリ、認証／HTTP エラー、デコード失敗、transport エラー、30 日表のフォーム送信・セッション再利用・再認証 |
+| モック通信 | GAPI のリクエスト順序・クエリ、認証／HTTP エラー、デコード失敗、transport エラー、SSO・30日表と請求明細のフォーム送信、高速通信の切り替え、お知らせの匿名取得 |
 | 非同期更新制御 | 同時要求の集約、異なる要求の待機、呼び出し元キャンセル、セッション切替、失敗後の再試行 |
 | チャートの純粋ロジック | 月別・日別・請求データの集計、表示範囲、選択状態、値や画面幅が変わった時の再構築 |
 | Widget の純粋ロジック | スナップショット互換性、容量・残量の補完、更新中／成功状態、タイムライン予定 |
@@ -89,6 +92,6 @@ swift run --package-path Tools/IIJFetcher IIJFetcher
 CLI 起動後に、標準入力の 1 行目へ mioID またはメールアドレス、2 行目へパスワードを入力します。
 端末入力は非表示です。コマンド引数・ログ・リポジトリ内ファイルに資格情報を含めないでください。
 
-成功時は `GAPI_30D_OK` と回線・請求・履歴件数のみを表示します。
+成功時は `GAPI_30D_OK` と `WEB_BILL_OK` に、回線・請求・履歴などの件数だけを表示します。
 Bearer token は Keychain へ保存せず、Cookie は一時セッションに限定し、実レスポンスをデバッグストアへ保存しません。
 失敗時は非ゼロの終了コードを返し、取得済みの部分データを成功扱いしません。

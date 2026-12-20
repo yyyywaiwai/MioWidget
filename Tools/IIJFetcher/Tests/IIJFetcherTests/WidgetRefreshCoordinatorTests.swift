@@ -42,6 +42,38 @@ final class WidgetRefreshCoordinatorTests: XCTestCase {
         await fulfillment(of: [next], timeout: 3)
     }
 
+    func testHighSpeedChange_WaitsForAutomaticRefreshWithoutResettingFailureCooldown() async {
+        let clock = Clock()
+        let coordinator = WidgetRefreshCoordinator(now: { clock.now })
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let started = expectation(description: "automatic refresh started")
+        let entered = expectation(description: "high speed action entered")
+        let finished = expectation(description: "automatic refresh finished")
+        let resumed = expectation(description: "high speed action resumed")
+
+        let refresh = Task {
+            await coordinator.refreshIfNeeded {
+                started.fulfill()
+                for await _ in gate.stream {}
+                finished.fulfill()
+                throw URLError(.timedOut)
+            }
+        }
+        await fulfillment(of: [started], timeout: 3)
+        let action = Task {
+            await coordinator.waitBeforeHighSpeedChange(entered)
+            resumed.fulfill()
+        }
+        await fulfillment(of: [entered], timeout: 3)
+        gate.continuation.finish()
+        await fulfillment(of: [finished, resumed], timeout: 3, enforceOrder: true)
+        await refresh.value
+        await action.value
+
+        await coordinator.waitForAutomaticRefresh()
+        await coordinator.refreshIfNeeded { XCTFail("waiting must not reset the retry delay") }
+    }
+
     func testFailure_SuppressesRetriesForFifteenSecondsFromCompletion() async {
         let clock = Clock()
         let coordinator = WidgetRefreshCoordinator(now: { clock.now })
@@ -70,5 +102,10 @@ private extension WidgetRefreshCoordinator {
     func joinExistingRefresh(_ entered: XCTestExpectation) async {
         entered.fulfill()
         await refreshIfNeeded { XCTFail("duplicate automatic refresh") }
+    }
+
+    func waitBeforeHighSpeedChange(_ entered: XCTestExpectation) async {
+        entered.fulfill()
+        await waitForAutomaticRefresh()
     }
 }

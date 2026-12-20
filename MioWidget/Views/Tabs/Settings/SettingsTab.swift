@@ -47,6 +47,10 @@ struct SettingsTab: View {
             Toggle(isOn: $viewModel.displayPreferences.showsBillingChart) {
                 SettingsLabel(title: "請求額のグラフを表示", systemImage: "chart.bar.fill", tint: .indigo)
             }
+            Toggle(isOn: $viewModel.displayPreferences.showsWidgetHighSpeedToggle) {
+                SettingsLabel(title: "高速通信スイッチを表示", subtitle: "ホーム画面のウィジェット",
+                              systemImage: "bolt.fill", tint: .orange)
+            }
             NavigationLink {
                 ColorSettingsView(colors: $viewModel.accentColors)
             } label: {

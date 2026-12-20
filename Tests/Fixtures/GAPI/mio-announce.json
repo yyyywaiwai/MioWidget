@@ -1,0 +1,9 @@
+[
+  {"label":"  端末追加  ","url":"https://www.iijmio.jp/info/iij/2.html","publish_start":"2026/01/01 00:01:00"},
+  {"label":"更新前","url":"https://www.iijmio.jp/info/iij/1.html","publish_start":"2025/12/31 23:59:59"},
+  {"label":"メンテナンスのお知らせ","url":"https://www.iijmio.jp/info/iij/1.html","publish_start":"2026/01/01 01:02:03"},
+  {"label":"外部サイト","url":"https://example.org/info/iij/3.html","publish_start":"2026/01/02 00:00:00"},
+  {"label":"  ","url":"https://www.iijmio.jp/info/iij/4.html","publish_start":"2026/01/02 00:00:00"},
+  {"label":"日付不正","url":"https://www.iijmio.jp/info/iij/5.html","publish_start":"2026/02/30 00:00:00"},
+  {"label":"URLなし","publish_start":"2026/01/02 00:00:00"}
+]

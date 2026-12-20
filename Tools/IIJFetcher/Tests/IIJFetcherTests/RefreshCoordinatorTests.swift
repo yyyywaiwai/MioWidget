@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class RefreshCoordinatorTests: XCTestCase {
-    private enum Trigger { case automatic, manual, history }
+    private typealias Trigger = AppRefreshRequest
     private let coordinator = RefreshCoordinator<Trigger>()
 
     /// 通信やタイマーに依存せず、実行中の更新を明示的に止める。
@@ -27,7 +27,7 @@ final class RefreshCoordinatorTests: XCTestCase {
         let requested = expectation(description: "request started")
         let task = Task {
             requested.fulfill()
-            return await coordinator.run(trigger: trigger, canJoin: { trigger == .automatic && $0 != .history }) {
+            return await coordinator.run(trigger: trigger, canJoin: trigger.canJoin) {
                 await operation()
                 return .success(())
             }
@@ -37,9 +37,15 @@ final class RefreshCoordinatorTests: XCTestCase {
     }
 
     func testConcurrentRefresh_JoinsCompatibleWorkAndQueuesOtherTriggers() async throws {
+        let enable = Trigger.highSpeed(lineID: "line-1", enabled: true)
         let cases: [(Trigger, Trigger, Bool)] = [
             (.manual, .manual, true), (.manual, .automatic, true), (.manual, .history, false),
-            (.automatic, .manual, false), (.history, .automatic, false)
+            (.automatic, .manual, false), (.history, .automatic, false), (.history, .history, true),
+            (enable, enable, true), (enable, .highSpeed(lineID: "line-2", enabled: true), false),
+            (enable, .highSpeed(lineID: "line-1", enabled: false), false),
+            (enable, .automatic, false), (.automatic, enable, false), (.history, enable, false),
+            (.webBilling, .webBilling, true), (.webBilling, .manual, false), (.manual, .webBilling, false),
+            (.automatic, .webBilling, false)
         ]
         for (initial, next, joins) in cases {
             let gate = Gate()
@@ -69,6 +75,19 @@ final class RefreshCoordinatorTests: XCTestCase {
         caller.cancel()
         gate.open()
         try await caller.value.get()
+    }
+
+    func testPendingHighSpeed_OnlyAffectsTargetLineDuringRequest() {
+        let state = AppLoadState.loading(.highSpeed(lineID: "line-1", enabled: false))
+        XCTAssertEqual(state.pendingHighSpeed(for: "line-1"), false)
+        XCTAssertNil(state.pendingHighSpeed(for: "line-2"))
+        XCTAssertTrue(state.isLoading)
+        XCTAssertFalse(state.isLoadingHistory)
+        for completed in [AppLoadState.ready, .failed("offline")] {
+            XCTAssertNil(completed.pendingHighSpeed(for: "line-1"))
+            XCTAssertFalse(completed.isLoading)
+        }
+        XCTAssertTrue(AppLoadState.loading(.history).isLoadingHistory)
     }
 
     func testSessionReset_InvalidatesQueuedWorkAndPreservesNewTask() async throws {

@@ -120,7 +120,7 @@ extension URLRequest {
 /// セッションごとに応答列とリクエスト履歴を分離し、想定外の通信は即座に失敗させる。
 final class HTTPStub {
     enum Reply: ExpressibleByStringLiteral {
-        case data(Data), http(Int), timeout
+        case data(Data), redirected(String, String), http(Int), timeout
         init(stringLiteral value: String) { self = .data(Data(value.utf8)) }
     }
 
@@ -133,7 +133,7 @@ final class HTTPStub {
     var urls: [String] { requests.compactMap { $0.url?.absoluteString } }
     var gapi: MyIIJmioAPIClient { .init(debugResponsesEnabled: false, persistSession: false, session: session) }
     var http: GAPIHTTPClient { .init(debugResponsesEnabled: false, session: session) }
-    var history: ThirtyDayUsageClient { .init(debugResponsesEnabled: false, session: session) }
+    var member: MemberSiteClient { .init(session: session) }
 
     init(_ replies: [Reply]) {
         let config = URLSessionConfiguration.ephemeral
@@ -164,12 +164,13 @@ final class HTTPStub {
 
         override func startLoading() {
             do {
-                let (status, data) = switch try HTTPStub.next(request) {
-                case .data(let data): (200, data)
-                case .http(let status): (status, Data())
+                let (status, data, endpoint) = switch try HTTPStub.next(request) {
+                case .data(let data): (200, data, request.url)
+                case .redirected(let url, let body): (200, Data(body.utf8), URL(string: url))
+                case .http(let status): (status, Data(), request.url)
                 case .timeout: throw URLError(.timedOut)
                 }
-                guard let url = request.url,
+                guard let url = endpoint,
                       let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)
                 else { throw URLError(.badServerResponse) }
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

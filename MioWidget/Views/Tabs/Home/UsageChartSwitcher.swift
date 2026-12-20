@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct UsageChartSwitcher: View {
-    enum Arrangement { case picker, stacked, sideBySide }
+    enum Arrangement { case picker, condensedPicker, stacked, sideBySide }
 
     let monthly: [MonthlyUsageService]
     let daily: [DailyUsageService]
@@ -13,7 +13,8 @@ struct UsageChartSwitcher: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if arrangement != .picker {
+        switch arrangement {
+        case .stacked, .sideBySide:
             let layout = arrangement == .sideBySide
                 ? AnyLayout(HStackLayout(alignment: .top, spacing: AppSpacing.lg))
                 : AnyLayout(VStackLayout(spacing: AppSpacing.lg))
@@ -21,8 +22,9 @@ struct UsageChartSwitcher: View {
                 ForEach(UsageChartDefault.allCases, id: \.self) { card($0) }
             }
             .frame(maxWidth: .infinity)
-        } else {
-            VStack(spacing: compact ? AppSpacing.sm : AppSpacing.lg) {
+        case .picker, .condensedPicker:
+            let spacing = arrangement == .condensedPicker ? AppSpacing.xs : (compact ? AppSpacing.sm : AppSpacing.lg)
+            VStack(spacing: spacing) {
                 UsagePeriodSelector(selection: $selection, accentColors: accentColors)
                 card(selection).id(selection)
                     .transition(.opacity)
@@ -36,11 +38,11 @@ struct UsageChartSwitcher: View {
         case .monthly:
             UsageChartCard(period: period, services: monthly, points: monthlyChartPoints,
                            accentColors: accentColors, warningIDs: period.warningIDs(in: monthly, settings: alerts),
-                           compact: compact)
+                           compact: compact, showsHeading: arrangement != .condensedPicker)
         case .daily:
             UsageChartCard(period: period, services: daily, points: dailyChartPoints,
                            accentColors: accentColors, warningIDs: period.warningIDs(in: daily, settings: alerts),
-                           compact: compact)
+                           compact: compact, showsHeading: arrangement != .condensedPicker)
         }
     }
 }

@@ -125,7 +125,8 @@ struct DataUsageHTMLParser {
     }
 }
 
-private extension String {
+// 会員サイトの利用量・請求明細に共通する HTML の読み取り。
+extension String {
     func fragments(_ pattern: String, group: Int = 0) -> [String] {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators) else { return [] }
         let source = self as NSString
@@ -135,14 +136,15 @@ private extension String {
 
     func capture(_ pattern: String) -> String? { fragments(pattern, group: 1).first }
 
-    func attribute(_ name: String) -> String? {
+    fileprivate func attribute(_ name: String) -> String? {
         capture(#"(?i)\#(name)\s*=\s*['"]([^'"]+)['"]"#)
     }
 
     func plainText(condense: Bool = true) -> String {
         guard contains(where: { $0.isWhitespace || $0 == "<" || $0 == "&" }) else { return self }
-        var text = replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: .regularExpression)
+        var text = replacingOccurrences(of: #"(?i)<br\s*/?>"#, with: "\n", options: .regularExpression)
             .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&yen;", with: "¥")
             .replacingOccurrences(of: "&amp;", with: "&")
             .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         if condense { text = text.replacingOccurrences(of: "[ \t]+", with: " ", options: .regularExpression) }
@@ -155,7 +157,7 @@ private extension String {
         return value.isEmpty ? nil : value
     }
 
-    var megabytes: Double? {
+    fileprivate var megabytes: Double? {
         let text = plainText().uppercased()
         let isGB = text.contains("GB")
         let digits = text.replacingOccurrences(of: isGB ? "GB" : "MB", with: "")

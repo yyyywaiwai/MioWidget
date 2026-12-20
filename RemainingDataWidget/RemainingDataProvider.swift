@@ -1,3 +1,4 @@
+import AppIntents
 import WidgetKit
 
 struct RemainingDataEntry: TimelineEntry {
@@ -6,29 +7,30 @@ struct RemainingDataEntry: TimelineEntry {
     let accentColors: AccentColorSettings
     let content: WidgetContent
     let lineIDs: [String]
+    let showsHighSpeedToggle: Bool
 }
 
-struct RemainingDataProvider: AppIntentTimelineProvider {
-    typealias Intent = RemainingDataConfigurationIntent
-
+struct RemainingDataProvider<Intent: WidgetConfigurationIntent & DataWidgetOptions>: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> RemainingDataEntry {
-        .init(date: Date(), snapshot: Self.previewSnapshot, accentColors: .default, content: .balance, lineIDs: [])
+        .init(date: Date(), snapshot: Self.previewSnapshot, accentColors: .default, content: .balance,
+              lineIDs: [], showsHighSpeedToggle: false)
     }
 
     func snapshot(for configuration: Intent, in context: Context) async -> RemainingDataEntry {
         .init(date: Date(), snapshot: context.isPreview ? Self.previewSnapshot : AppGroup.snapshot.load(),
               accentColors: configuration.accentSettings, content: configuration.content,
-              lineIDs: configuration.selectedLines ?? [])
+              lineIDs: configuration.lineIDs, showsHighSpeedToggle: configuration.showsHighSpeedToggle)
     }
 
     func timeline(for configuration: Intent, in context: Context) async -> Timeline<RemainingDataEntry> {
         let snapshot = context.isPreview ? Self.previewSnapshot : await loadSnapshotForTimeline()
         let schedule = WidgetTimelineSchedule(snapshot: snapshot, now: Date())
         let accent = configuration.accentSettings
-        let ids = configuration.selectedLines ?? []
+        let ids = configuration.lineIDs
+        let showsHighSpeedToggle = configuration.showsHighSpeedToggle
         let entries = schedule.entries.map {
             RemainingDataEntry(date: $0.date, snapshot: $0.snapshot, accentColors: accent,
-                               content: configuration.content, lineIDs: ids)
+                               content: configuration.content, lineIDs: ids, showsHighSpeedToggle: showsHighSpeedToggle)
         }
         return Timeline(entries: entries, policy: .after(schedule.refreshDate))
     }

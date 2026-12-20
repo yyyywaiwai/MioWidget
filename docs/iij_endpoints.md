@@ -1,7 +1,7 @@
-# IIJmio の GAPI と Cookie API
+# IIJmio の GAPI と会員サイト
 
-MioWidget は通常の更新に GAPI を使い、過去30日分の利用量だけを会員サイトの Cookie API から取得する。
-認証はそれぞれ独立しており、GAPI の取得に失敗しても Cookie API には切り替えない。
+MioWidget のログイン先は GAPI のみ。通常の更新は GAPI で完結する。
+手動で30日表や会員サイトの請求を取得するときは、GAPI の一時トークンでシングルサインオンする。
 
 ## GAPI
 
@@ -29,7 +29,7 @@ Cache-Control: no-store
 
 MioWidget は保存済みのトークンを使い、HTTP 401・403 で再ログインする。HTTP 505 はアプリの更新要求を示す。
 
-### MioWidget が使う取得 API
+### 通常の更新で使う API
 
 | リクエスト | 取得内容 | 主な応答フィールド |
 | --- | --- | --- |
@@ -49,37 +49,60 @@ MioWidget は `dataDetailFlag=1` を指定し、`/lineInfo` の先頭回線の `
 
 手動更新時は `/lineInfo`、`/dataTraffic`、`/pastDataTraffic` に `ForceUpdate: 1` を付ける。
 
-### MioWidget が使っていない API
+### 高速通信の切り替え
 
-| リクエスト | 用途 | パラメータ・応答 |
-| --- | --- | --- |
-| `DELETE /token` | ログアウト | 認証済みのトークンを使用 |
-| `GET /identityStatus` | 契約者の状態とメンテナンス状況の確認 | 通常は `ForceUpdate: 1` を付ける。応答は `code`、`IdentityStatus[]` 内の `Contractor` と `DoryStatus` |
-| `POST /couponStatus` | 高速通信のオン・オフ | `serviceCode`、`lineServiceCode`、`couponStatus` を送信 |
-| `POST /detectReplace` | 応答の mioID が一致しない場合の通知 | `mioId`、`invalidMioId`、`api` を送信 |
-| `GET /frontToken` | 会員サイトへのシングルサインオン | Bearer 認証で一時トークン `token` を取得 |
-| `GET /mio-announce` | お知らせの取得 | 認証不要。応答は JSON |
+`/dataTraffic` の `thisMonthDataList.couponStatus` が `1` ならオン、`0` ならオフ。状態や回線コードが不明な場合は切り替えない。
 
-シングルサインオンでは`/frontToken` で取得した一時トークンを次の URL に渡す。`serviceCode` は省略できる。
+`POST /couponStatus` に対象回線の `serviceCode`、`lineServiceCode` と変更後の `couponStatus`（数値）を JSON で送る。
+応答の `statusCode`、`mioId`、両コードと設定値を照合する。短時間に続けて切り替えると HTTP 429 が返る場合がある。クライアントは JSON の `statusCode` が 429 の場合も同じ切替制限として扱い、1分以上待つよう案内する。自動では再送しない。
+
+### お知らせ
+
+`GET /mio-announce/` は認証不要。末尾にスラッシュを付ける。
+応答は `label`（見出し）、`url`（記事）、`publish_start`（日本時間の `yyyy/MM/dd HH:mm:ss`）を持つ JSON 配列。
+
+## 会員サイトへのシングルサインオン
+
+GAPI の `GET /frontToken` に Bearer 認証を付け、一時トークン `token` を取得する。
+次の URL の `nextUrl` には30日表または請求一覧のパスを渡す。MioWidget は `serviceCode` を省略し、`webView=true` を指定する。
 
 ```text
 https://www.iijmio.jp/mobileappauth/signOn?token=<一時トークン>&nextUrl=<遷移先>&serviceCode=<契約コード>&webView=<true|false>
 ```
 
-## Cookie API（会員サイト）
+リダイレクト先の GET 応答をそのまま使う。同じ操作に必要な POST にだけ、一時セッションの Cookie を使う。
+Cookie は次回の取得に引き継がず、パスワードや GAPI の Bearer トークンを会員サイトに送らない。
 
-ベース URL：`https://www.iijmio.jp`
+### 30日表
 
-MioWidget は利用量タブを開くたびに、保存済みの Cookie で30日分の利用量を取得する。
-Cookie が失効した場合は会員サイトに再ログインする。
+「利用量」→「日別」のボタンを押したときだけ取得する。タブの表示や通常更新では取得しない。
 
 | リクエスト | 処理 |
 | --- | --- |
-| `GET /auth/login/` | ログインページを開く |
-| `POST /api/member/login` | `mioId` と `password` を JSON で送ってログインする |
 | `GET /service/setup/hdc/viewdailydata/` | HTML の各フォームから `hdoCode` と CSRF トークン `_csrf` を読み取る |
 | `POST /service/setup/hdc/viewdailydata/` | フォームごとに `hdoCode` と `_csrf` を `application/x-www-form-urlencoded` で送り、日別利用量の表を取得する |
 
 利用量には GET のプレビュー値を使わず、POST で取得した表を使う。
 GAPI の `lineServiceCode` と照合して回線を特定し、同じ日付の高速通信量は GAPI の値を優先する。
 低速通信量が GAPI にない日は、表の値で補う。
+
+### 請求一覧・明細
+
+「請求」の「通常」は GAPI の `/usageFee` を使う。「会員サイト（長期）」では次の API を使う。
+
+| リクエスト | 処理 |
+| --- | --- |
+| `GET /api/member/getBillSummary` | `billList[]` の `month`（年月）、`totalAmount`、`isUnpaid`、`billNoList[]` を読む |
+| `POST /customer/bill/detail/` | 対象月の全請求番号を `billNoList=…&billNoList=…` の形式で送り、HTML から合計、税額、項目別の明細を読む |
+
+明細を開くたびに新しいセッションで一覧を取得し、対象月と請求番号が一致した場合だけ POST する。
+
+## MioWidget が使っていない API（GAPI）
+
+| リクエスト | 用途 | パラメータ・応答 |
+| --- | --- | --- |
+| `DELETE /token` | ログアウト | 認証済みのトークンを使用 |
+| `GET /identityStatus` | 契約者の状態とメンテナンス状況の確認 | 通常は `ForceUpdate: 1` を付ける。応答は `code`、`IdentityStatus[]` 内の `Contractor` と `DoryStatus` |
+| `POST /detectReplace` | 応答の mioID が一致しない場合の通知 | `mioId`、`invalidMioId`、`api` を送信 |
+
+旧会員サイトのログイン経路（`GET /auth/login/` → `POST /api/member/login` に `mioId` と `password` を送信）は使用しない。

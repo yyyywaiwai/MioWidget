@@ -17,6 +17,11 @@ actor WidgetRefreshCoordinator {
         retryAfter = now().advanced(by: .seconds(15))
     }
 
+    // 変更前の取得結果で変更後のスナップショットを上書きさせない。
+    func waitForAutomaticRefresh() async {
+        await inFlight?.value
+    }
+
     func refreshIfNeeded(_ operation: @escaping @Sendable () async throws -> Void) async {
         if let inFlight { return await inFlight.value }
         guard !Task.isCancelled else { return }

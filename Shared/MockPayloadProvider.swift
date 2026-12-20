@@ -11,7 +11,16 @@ extension Credentials {
 enum MockPayloadProvider {
     static let credentials = Credentials(mioId: "iiyokoiyo@example.com", password: "810")
 
-    static func aggregatePayload(now: Date = Date()) -> AggregatePayload {
+    static var webBilling: BillSummaryResponse {
+        let amounts = [1404, 1404, 904, 904, 904, 903, 903, 1349, 4353, 1170, 1225, 1130]
+        return .init(billList: amounts.enumerated().map { index, amount in
+            let month = index == 11 ? "202412" : String(202511 - index)
+            return .init(billingNumber: nil, month: month, totalAmount: amount, isUnpaid: false, billNoList: ["web-\(index)"])
+        })
+    }
+
+    static func aggregatePayload(now: Date = Date(), previous: AggregatePayload? = nil,
+                                 includeHistory: Bool = false) -> AggregatePayload {
         // 同名のプランを含め、回線の切替と残量の警告色を確認できるようにする。
         let lines: [(id: String, phone: String, capacity: Int, remaining: Double, dayOffset: Int)] = [
             ("hdu92847356", "070-5283-7491", 10, 1.8, 0),
@@ -19,11 +28,8 @@ enum MockPayloadProvider {
             ("hdu92847358", "080-0000-3165", 35, 7.14, 10),
             ("hdu92847359", "090-0000-8032", 55, 34.8, 18)
         ]
-        let bills = [("111015580113", 1404), ("111005999429", 1404), ("110996481070", 904),
-                     ("110987036127", 904), ("110977637436", 904), ("110968293003", 903),
-                     ("110959041819", 903), ("110949886453", 1349), ("110939799284", 4353)]
-        let bill = BillSummaryResponse(billList: bills.enumerated().map { index, row in
-            .init(billingNumber: row.0, month: String(202511 - index), totalAmount: row.1, isUnpaid: false)
+        let bill = BillSummaryResponse(billList: webBilling.billList.prefix(3).map {
+            .init(billingNumber: $0.month, month: $0.month, totalAmount: $0.totalAmount, isUnpaid: nil)
         })
 
         // 高速・低速のペアを新しい順に並べる。欠測と 0 は区別する。
@@ -52,7 +58,8 @@ enum MockPayloadProvider {
             let code = "hdc\(92847349 + offset)"
             let detail = "（音声・タイプA） / \(code)（\(line.capacity)ギガプラン）"
             services.append(.init(id: line.id, serviceCode: code, groupServiceCode: nil, totalCapacity: Double(line.capacity),
-                                  remainingDataGB: line.remaining, planName: "ギガプラン", phoneNo: line.phone))
+                                  remainingDataGB: line.remaining, planName: "ギガプラン", phoneNo: line.phone,
+                                  highSpeedEnabled: previous?.top.switchableLine(id: line.id)?.highSpeedEnabled ?? (offset != 1)))
             statuses.append(.init(id: line.id, simInfoList: [.init(simType: "SIM", status: "利用中")],
                                   serviceCodePrefix: "hdc", planCode: "CN\(line.capacity * 100)", status: "利用中"))
             let monthEntries = months.indices.map { index in
@@ -60,7 +67,7 @@ enum MockPayloadProvider {
                 return MonthlyUsageEntry(monthLabel: label(.month, index), highSpeedGB: pair?.0, lowSpeedGB: pair?.1,
                                          note: pair == nil ? "データ利用はありません" : nil, hasData: pair != nil)
             }
-            let dayEntries = days.indices.map { index in
+            let dayEntries = days.indices.prefix(includeHistory ? 30 : 7).map { index in
                 let pair = days[(index + line.dayOffset) % days.count]
                 return DailyUsageEntry(dateLabel: label(.day, index), highSpeedMB: pair.0, lowSpeedMB: pair.1,
                                        note: nil, hasData: true)
@@ -69,7 +76,8 @@ enum MockPayloadProvider {
             daily.append(.init(lineID: line.id, titlePrimary: line.phone, titleDetail: detail, entries: dayEntries))
         }
         return AggregatePayload(fetchedAt: now, top: .init(serviceInfoList: services), bill: bill,
-                                serviceStatus: .init(serviceInfoList: statuses), monthlyUsage: monthly, dailyUsage: daily)
+                                serviceStatus: .init(serviceInfoList: statuses), monthlyUsage: monthly, dailyUsage: daily,
+                                thirtyDayUsage: previous?.thirtyDayUsage)
     }
 
     static func billDetail(for entry: BillSummaryResponse.BillEntry) -> BillDetailResponse? {

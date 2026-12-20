@@ -13,6 +13,7 @@ struct UsageChartCard<Service: Equatable>: View {
     let accentColors: AccentColorSettings
     let warningIDs: Set<String>
     let compact: Bool
+    let showsHeading: Bool
     @State private var state = UsageChartState()
     @State private var animateBars = false
 
@@ -21,11 +22,12 @@ struct UsageChartCard<Service: Equatable>: View {
 
     var body: some View {
         let count = state.points.count
+        let title = services.count > 1 ? "\(period.label)利用量（合計）" : "\(period.label)データ利用量"
         let subtitle = count == 0 ? "" : "直近\(count)\(monthly ? "か月" : "日")"
         VStack {
             if let point = state.selectedPoint ?? state.points.last {
                 chart(selected: point)
-                    .frame(minHeight: 114, idealHeight: 220, maxHeight: 320)
+                    .frame(minHeight: compact ? 100 : 114, idealHeight: 220, maxHeight: 320)
                     .onGeometryChange(for: Bool.self, of: { $0.size.width > 450 }) { wide in
                         let count = wide ? (monthly ? 12 : 14) : 7
                         if count != state.displayCount { state.rebuild(points: points(services), displayCount: count) }
@@ -34,7 +36,7 @@ struct UsageChartCard<Service: Equatable>: View {
                 ChartPlaceholder(text: "まだデータがありません")
             }
         }
-        .modifier(DashboardCard(title: "\(period.label)データ利用量", subtitle: subtitle, compact: compact))
+        .modifier(DashboardCard(title: title, subtitle: subtitle, compact: compact, showsHeading: showsHeading))
         .onChange(of: services, initial: true) { state.rebuild(points: points(services), displayCount: state.displayCount) }
         .animateChartBars($animateBars, token: state.animationToken)
     }

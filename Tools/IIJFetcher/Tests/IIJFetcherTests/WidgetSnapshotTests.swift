@@ -11,6 +11,13 @@ final class WidgetSnapshotTests: XCTestCase {
         .init(fetchedAt: fetchedAt, services: [line], refreshStartedAt: fetchedAt, successUntil: deadline)
     }
 
+    private func highSpeedPayload(at date: Date, enabled: String, disabled: String) -> AggregatePayload {
+        var top = traffic([enabled, disabled])
+        top.serviceInfoList[0].highSpeedEnabled = true
+        top.serviceInfoList[1].highSpeedEnabled = false
+        return fixturePayload(at: date, top: top)
+    }
+
     func testSnapshotCodable_PreservesFieldsAndAcceptsLegacyOrNullState() throws {
         let data = try JSONEncoder().encode(active)
         XCTAssertEqual(try JSONDecoder().decode(WidgetSnapshot.self, from: data), active)
@@ -121,6 +128,20 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertFalse(empty.canSkipAutomaticRefresh(at: timeout))
     }
 
+    func testRefreshOwnership_OnlyCurrentUnexpiredOperationCanCommit() {
+        let start = Date(timeIntervalSinceReferenceDate: 10_000)
+        let later = start.addingTimeInterval(1)
+        let idle = WidgetSnapshot(fetchedAt: start, services: [])
+        let running = idle.updatingRefreshStart(start)
+        XCTAssertFalse(idle.ownsRefresh(startedAt: start, at: later))
+        XCTAssertTrue(running.ownsRefresh(startedAt: start, at: later))
+        XCTAssertFalse(running.ownsRefresh(startedAt: start, at: start.addingTimeInterval(WidgetSnapshot.refreshTimeout)))
+        let replacement = running.updatingRefreshStart(later)
+        XCTAssertFalse(replacement.ownsRefresh(startedAt: start, at: later))
+        XCTAssertTrue(replacement.ownsRefresh(startedAt: later, at: later))
+        XCTAssertFalse(replacement.updatingRefreshStart(nil).ownsRefresh(startedAt: later, at: later))
+    }
+
     func testAutomaticRefresh_UsesOnlyRecentNonemptyCache() {
         XCTAssertFalse(cached.canSkipAutomaticRefresh(at: fetchedAt.addingTimeInterval(-1)))
         XCTAssertTrue(cached.canSkipAutomaticRefresh(at: fetchedAt.addingTimeInterval(59)))
@@ -222,6 +243,119 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.selectedServices(ids: ids, limit: 4).map(\.id), ["E", "C", "A"])
         XCTAssertEqual(snapshot.selectedServices(ids: ["missing"], limit: 2).map(\.id), ["A", "B"])
         XCTAssertEqual(snapshot.selectedServices(ids: [], limit: 4).map(\.id), ["A", "B", "C", "D"])
+    }
+
+    func testHighSpeedService_OnlyDefaultsWhenNoLineIsSpecifiedAndRejectsAmbiguousIDs() throws {
+        let payload = highSpeedPayload(at: fetchedAt, enabled: "A", disabled: "B")
+        let snapshot = try XCTUnwrap(WidgetSnapshot(payload: payload))
+        XCTAssertEqual(snapshot.highSpeedService(id: nil)?.id, "A")
+        XCTAssertEqual(snapshot.highSpeedService(id: "B")?.id, "B")
+        XCTAssertEqual(snapshot.services.map(snapshot.shortLineName), ["回線1", "回線2"])
+        XCTAssertEqual(cached.shortLineName(for: line), "0000")
+        XCTAssertNil(snapshot.highSpeedService(id: "missing"))
+        XCTAssertEqual(snapshot.highSpeedState(for: "missing", at: fetchedAt), .unavailable)
+
+        let invalid = fixturePayload(at: fetchedAt, top: traffic(["", "A", "A", "B"]))
+        let ambiguous = try XCTUnwrap(WidgetSnapshot(payload: invalid))
+        XCTAssertNil(ambiguous.highSpeedService(id: nil))
+        for id in ["", "A"] {
+            XCTAssertNil(ambiguous.highSpeedService(id: id))
+            XCTAssertEqual(ambiguous.highSpeedState(for: id, at: fetchedAt), .unavailable)
+        }
+        XCTAssertEqual(ambiguous.highSpeedService(id: "B")?.id, "B")
+    }
+
+    func testHighSpeedState_PreservesOnAndOffButNeverReusesMissingValues() throws {
+        let payload = highSpeedPayload(at: fetchedAt, enabled: "A", disabled: "B")
+        let snapshot = try XCTUnwrap(WidgetSnapshot(payload: payload))
+        let restored = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(restored.highSpeedState(for: "A", at: fetchedAt), .current(true))
+        XCTAssertEqual(restored.highSpeedState(for: "B", at: fetchedAt), .current(false))
+        let busy = restored.updatingRefreshStart(fetchedAt)
+        XCTAssertEqual(busy.highSpeedState(for: "B", at: deadline), .refreshing)
+        let timeout = fetchedAt.addingTimeInterval(WidgetSnapshot.refreshTimeout)
+        XCTAssertEqual(busy.highSpeedState(for: "B", at: timeout), .current(false))
+
+        let next = fixturePayload(at: deadline, top: traffic(["B", "A"]))
+        let unknown = try XCTUnwrap(WidgetSnapshot(payload: next, fallback: restored, update: .traffic([])))
+        for id in ["A", "B"] {
+            XCTAssertNil(unknown.highSpeedService(id: id)?.highSpeedEnabled)
+            XCTAssertEqual(unknown.highSpeedState(for: id, at: deadline), .unknown)
+        }
+    }
+
+    func testHighSpeedFailure_AffectsOnlyOneLineUntilFreshTrafficArrives() throws {
+        let payload = highSpeedPayload(at: fetchedAt, enabled: "A", disabled: "B")
+        var failed = try XCTUnwrap(WidgetSnapshot(payload: payload))
+        failed.recordHighSpeedFailure(for: "B", error: URLError(.timedOut), at: fetchedAt)
+        let restored = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(failed))
+        XCTAssertEqual(restored.highSpeedState(for: "A", at: fetchedAt), .current(true))
+        XCTAssertEqual(restored.highSpeedState(for: "B", at: fetchedAt), .failed)
+        XCTAssertEqual(restored.highSpeedState(for: "B", at: fetchedAt.addingTimeInterval(60)), .failed)
+        let history = try XCTUnwrap(WidgetSnapshot(payload: payload, fallback: restored, update: .thirtyDays(deadline)))
+        XCTAssertEqual(history.highSpeedState(for: "B", at: deadline), .failed)
+        let confirmed = highSpeedPayload(at: deadline, enabled: "B", disabled: "A")
+        for update in [WidgetSnapshot.UsageUpdate.full, .traffic([])] {
+            let fresh = try XCTUnwrap(WidgetSnapshot(payload: confirmed, fallback: history, update: update))
+            XCTAssertNil(fresh.failedHighSpeedLineIDs)
+            XCTAssertEqual(fresh.highSpeedState(for: "B", at: deadline), .current(true))
+            XCTAssertEqual(fresh.highSpeedState(for: "A", at: deadline), .current(false))
+        }
+    }
+
+    func testHighSpeedRateLimit_ExpiresOnTimelineWithoutSendingAnotherChange() throws {
+        let payload = highSpeedPayload(at: fetchedAt, enabled: "A", disabled: "B")
+        var snapshot = try XCTUnwrap(WidgetSnapshot(payload: payload))
+        let retry = fetchedAt.addingTimeInterval(60)
+        snapshot.recordHighSpeedFailure(for: "A", error: HighSpeedError.tooFrequent, at: fetchedAt)
+        let restored = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(restored.highSpeedState(for: "A", at: retry.addingTimeInterval(-0.1)), .rateLimited(until: retry))
+        XCTAssertEqual(restored.highSpeedState(for: "B", at: fetchedAt), .current(false))
+        XCTAssertNil(restored.failedHighSpeedLineIDs)
+
+        let schedule = WidgetTimelineSchedule(snapshot: restored, now: deadline)
+        XCTAssertEqual(schedule.entries.map(\.date), [deadline, retry, fetchedAt.addingTimeInterval(86_400)])
+        XCTAssertEqual(schedule.entries[1].snapshot?.highSpeedState(for: "A", at: retry), .current(true))
+        XCTAssertEqual(schedule.refreshDate, deadline.addingTimeInterval(WidgetTimelineSchedule.refreshInterval))
+        XCTAssertEqual(WidgetTimelineSchedule(snapshot: restored, now: retry).entries.count, 2)
+    }
+
+    func testHighSpeedRateLimit_KeptAcrossRefreshesAndClearedOnlyForSuccessfulSwitch() throws {
+        let payload = highSpeedPayload(at: fetchedAt, enabled: "A", disabled: "B")
+        var limited = try XCTUnwrap(WidgetSnapshot(payload: payload))
+        limited.recordHighSpeedFailure(for: "A", error: HighSpeedError.tooFrequent, at: fetchedAt)
+        limited.recordHighSpeedFailure(for: "B", error: HighSpeedError.tooFrequent, at: deadline)
+        let retry = fetchedAt.addingTimeInterval(60)
+        for update in [WidgetSnapshot.UsageUpdate.full, .thirtyDays(deadline), .traffic([]), .highSpeed("B", deadline)] {
+            let next = try XCTUnwrap(WidgetSnapshot(payload: payload, fallback: limited, update: update))
+            XCTAssertEqual(next.highSpeedState(for: "A", at: deadline), .rateLimited(until: retry))
+        }
+        let changed = try XCTUnwrap(WidgetSnapshot(payload: payload, fallback: limited, update: .highSpeed("A", deadline)))
+        XCTAssertEqual(changed.highSpeedState(for: "A", at: deadline), .current(true))
+        XCTAssertEqual(changed.highSpeedState(for: "B", at: retry), .rateLimited(until: deadline.addingTimeInterval(60)))
+    }
+
+    func testHighSpeedChange_RefreshesOnlyTargetAndKeepsUsageTimestamps() throws {
+        var top = traffic(["A", "B"])
+        top.serviceInfoList[0].highSpeedEnabled = true
+        top.serviceInfoList[1].highSpeedEnabled = false
+        let daily = [service("A", [day("2026-01-01", 10)]), service("B", [day("2026-01-01", 22)])]
+        var initial = try XCTUnwrap(WidgetSnapshot(payload: fixturePayload(at: fetchedAt, top: top, daily: daily)))
+        initial.failedHighSpeedLineIDs = ["A", "B"]
+        let changedAt = fetchedAt.addingTimeInterval(600)
+        top.serviceInfoList[0].highSpeedEnabled = false
+        let changed = try XCTUnwrap(WidgetSnapshot(payload: fixturePayload(at: fetchedAt, top: top, daily: daily),
+                                                    fallback: initial, update: .highSpeed("A", changedAt)))
+        let restored = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(changed))
+        XCTAssertEqual(restored.highSpeedState(for: "A", at: changedAt), .current(false))
+        XCTAssertEqual(restored.highSpeedState(for: "B", at: changedAt), .failed)
+        XCTAssertEqual(restored.fetchedAt, fetchedAt)
+        XCTAssertEqual(restored.historyFetchedAt, fetchedAt)
+        XCTAssertEqual(restored.services.map(\.remainingFetchedAt), [fetchedAt, fetchedAt])
+        XCTAssertEqual(restored.services.map(\.todayFetchedAt), [fetchedAt, fetchedAt])
+        XCTAssertEqual(restored.services.map(\.dailyFetchedAt), [fetchedAt, fetchedAt])
+        XCTAssertTrue(restored.canSkipAutomaticRefresh(at: changedAt.addingTimeInterval(59)))
+        XCTAssertFalse(restored.canSkipAutomaticRefresh(at: changedAt.addingTimeInterval(60)))
     }
 
     func testUsageSamples_KeepPerLineTotalsAndMissingDaysAcrossTokyoMidnight() throws {

@@ -10,23 +10,34 @@ final class AppViewModel {
         didSet { displayPreferences.reconcileHomeLine(with: payload?.top) }
     }
     private(set) var hasStoredCredentials = false
+    private(set) var isMock = false
+    var usesWebBilling = false
+    private(set) var webBill: BillSummaryResponse?
+    var billingRequest: AppRefreshRequest { usesWebBilling ? .webBilling : .manual }
     private var credentialFieldsHidden = false
     var accentColors = AccentColorSettings.load() {
         didSet {
             guard accentColors != oldValue else { return }
             AccentColorSettings.store.save(accentColors)
-            WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.remainingData)
+            WidgetCenter.shared.reloadAllTimelines()
         }
     }
     var displayPreferences = DisplayPreferences.store.load() ?? .default {
-        didSet { if displayPreferences != oldValue { DisplayPreferences.store.save(displayPreferences) } }
+        didSet {
+            guard displayPreferences != oldValue else { return }
+            DisplayPreferences.store.save(displayPreferences)
+            if displayPreferences.showsWidgetHighSpeedToggle != oldValue.showsWidgetHighSpeedToggle {
+                WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.remainingData)
+                WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.announcements)
+            }
+        }
     }
     var usageAlertSettings = AppGroup.usageAlerts.load() ?? .default {
         didSet { if usageAlertSettings != oldValue { AppGroup.usageAlerts.save(usageAlertSettings) } }
     }
 
     private let service = WidgetRefreshService()
-    private let coordinator = RefreshCoordinator<RefreshLogEntry.Trigger>()
+    private let coordinator = RefreshCoordinator<AppRefreshRequest>()
     private var lastAutomaticRefresh: Date?
 
     init() {
@@ -45,6 +56,7 @@ final class AppViewModel {
     private func updateLogin(after source: WidgetRefreshService.LoginSource? = nil) {
         let saved = try? AppGroup.credentials.load()
         hasStoredCredentials = saved != nil
+        isMock = source == .mock || saved?.isMock == true
         credentialFieldsHidden = source.map { $0 != .gapiManual } ?? hasStoredCredentials
         if source != .gapiToken, source != .gapiManual, let saved { input = saved }
     }
@@ -56,10 +68,13 @@ final class AppViewModel {
         input = Credentials(mioId: "", password: "")
         credentialFieldsHidden = false
         hasStoredCredentials = false
+        isMock = false
+        usesWebBilling = false
+        webBill = nil
         payload = nil
         state = .ready
         service.clearSessionArtifacts()
-        WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.remainingData)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func fetchBillDetail(for entry: BillSummaryResponse.BillEntry) async throws -> BillDetailResponse {
@@ -67,44 +82,64 @@ final class AppViewModel {
     }
 
     func triggerAutomaticRefreshIfNeeded() async {
+        // 通信を省略する場合も、ウィジェットで変更した高速通信の設定は反映する。
+        if !state.isLoading, let shared = AppGroup.payload.load() { payload = shared }
         let now = Date()
         if let last = lastAutomaticRefresh, now.timeIntervalSince(last) < 600 { return }
         lastAutomaticRefresh = now
-        await refresh(.appAutomatic)
+        await refresh(.automatic)
     }
 
     func refreshManually() { Task { await refresh() } }
 
-    func refreshUsageHistory() async {
-        if payload == nil, case .failure = await refresh(.appAutomatic) { return }
-        await refresh(.appUsageHistory)
-    }
-
     @discardableResult
-    func refresh(_ trigger: RefreshLogEntry.Trigger = .appManual) async -> Result<Void, Error> {
-        await coordinator.run(trigger: trigger, canJoin: { trigger == .appAutomatic && $0 != .appUsageHistory }) {
-            await self.performRefresh(trigger)
+    func refresh(_ request: AppRefreshRequest = .manual) async -> Result<Void, Error> {
+        await coordinator.run(trigger: request, canJoin: request.canJoin) {
+            await self.performRefresh(request)
         }
     }
 
-    private func performRefresh(_ trigger: RefreshLogEntry.Trigger) async -> Result<Void, Error> {
+    private func performRefresh(_ request: AppRefreshRequest) async -> Result<Void, Error> {
         let session = coordinator.generation
-        guard trigger != .appUsageHistory || payload != nil else { return .failure(CancellationError()) }
-        state = .loading
+        let trigger = request.logTrigger
+        var speedUpdate: WidgetUpdate?
+        var failedSwitch: (lineID: String, error: Error)?
+        defer { speedUpdate?.finish(failedSwitch: failedSwitch) }
+        state = .loading(request)
         do {
-            if trigger == .appUsageHistory {
-                let payload = try await service.refreshUsageHistory()
+            let updated: AggregatePayload?
+            var loginSource: WidgetRefreshService.LoginSource?
+            switch request {
+            case .webBilling:
+                let summary = try await service.fetchWebBilling()
                 try Task.checkCancellation()
-                self.payload = payload
-            } else {
+                webBill = summary
+                updated = nil
+            case .history:
+                guard payload != nil else { throw CancellationError() }
+                updated = try await service.refreshUsageHistory()
+            case .highSpeed(let lineID, let enabled):
+                guard let update = WidgetUpdate() else { throw HighSpeedError.updating }
+                speedUpdate = update
+                updated = try await service.setHighSpeed(enabled: enabled, lineID: lineID, update: update)
+            case .automatic, .manual:
                 let manual = manualCredentials
                 let changed = manual != nil && !credentialFieldsHidden && (try? AppGroup.credentials.load()) != manual
+                if changed {
+                    webBill = nil
+                    usesWebBilling = false
+                }
                 let outcome = try await service.refresh(trigger, manualCredentials: manual, forceManualLogin: changed)
-                try Task.checkCancellation()
-                payload = outcome.payload
-                updateLogin(after: outcome.loginSource)
+                updated = outcome.payload
+                loginSource = outcome.loginSource
             }
-            WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.remainingData)
+            try Task.checkCancellation()
+            if let updated {
+                payload = updated
+                // 切り替え時は WidgetUpdate.finish() が更新中の表示も含めて再描画する。
+                if speedUpdate == nil { WidgetCenter.shared.reloadAllTimelines() }
+            }
+            if let loginSource { updateLogin(after: loginSource) }
             state = .ready
             RefreshLogStore().append(trigger)
             return .success(())
@@ -115,10 +150,23 @@ final class AppViewModel {
                 if !canSubmit { payload = nil }
                 state = .ready
             } else {
-                state = .failed(error.localizedDescription)
+                if case .highSpeed(let lineID, _) = request { failedSwitch = (lineID, error) }
+                state = .failure(for: request, error: error)
                 RefreshLogStore().append(trigger, error: error.localizedDescription)
             }
             return .failure(error)
+        }
+    }
+}
+
+private extension AppRefreshRequest {
+    var logTrigger: RefreshLogEntry.Trigger {
+        switch self {
+        case .automatic: .appAutomatic
+        case .manual: .appManual
+        case .history: .appUsageHistory
+        case .webBilling: .appWebBilling
+        case .highSpeed: .appHighSpeed
         }
     }
 }

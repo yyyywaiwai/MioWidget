@@ -2,6 +2,14 @@ import SwiftUI
 import WidgetKit
 
 @main
+struct MioWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        RemainingDataWidget()
+        MioHighSpeedWidget()
+        MioAnnouncementsWidget()
+    }
+}
+
 struct RemainingDataWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: WidgetKind.remainingData, intent: RemainingDataConfigurationIntent.self,
@@ -9,7 +17,7 @@ struct RemainingDataWidget: Widget {
             RemainingDataWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("IIJmio データ残量・使用量")
-        .description("回線ごとの残量と今日の使用量、日別・月別のグラフ、契約全体の請求額から選べます。")
+        .description("残量、日別・月別の使用量、請求額を表示します。ホーム画面では高速通信スイッチも追加できます。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular,
                             .accessoryInline, .accessoryRectangular])
     }
@@ -22,7 +30,7 @@ private struct RemainingDataWidgetEntryView: View {
     var body: some View {
         let presentation = RemainingDataPresentation(entry: entry, family: family)
         Group {
-            // ロック画面にはボタンを配置せず、タップでアプリを起動する。
+            // ロック画面の既存表示はタップでアプリを開き、高速通信の操作は専用ウィジェットに分ける。
             switch family {
             case .accessoryCircular: presentation.circular
             case .accessoryInline: presentation.inline

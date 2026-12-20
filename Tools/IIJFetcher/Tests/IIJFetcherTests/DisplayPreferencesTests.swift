@@ -2,6 +2,34 @@ import XCTest
 @testable import IIJFetcher
 
 final class DisplayPreferencesTests: XCTestCase {
+    func testWidgetHighSpeedToggle_DefaultsOffAndPreservesLegacyPreferences() throws {
+        XCTAssertFalse(DisplayPreferences.default.showsWidgetHighSpeedToggle)
+        var preferences: DisplayPreferences = try decode(
+            #"{"homeLineID":"B","defaultUsageChart":"daily","showsBillingChart":true,"hidePhoneOnScreenshot":false}"#
+        )
+        XCTAssertFalse(preferences.showsWidgetHighSpeedToggle)
+        XCTAssertEqual(preferences.homeLineID, "B")
+        XCTAssertEqual(preferences.defaultUsageChart, .daily)
+        XCTAssertTrue(preferences.showsBillingChart)
+        XCTAssertFalse(preferences.hidePhoneOnScreenshot)
+
+        for visible in [true, false] {
+            preferences.showsWidgetHighSpeedToggle = visible
+            let data = try JSONEncoder().encode(preferences)
+            XCTAssertEqual(try JSONDecoder().decode(DisplayPreferences.self, from: data), preferences)
+        }
+    }
+
+    func testWidgetHighSpeedVisibility_PerWidgetChoiceOverridesAppSetting() {
+        for setting in [false, true] {
+            for selection in [nil, "アプリ設定を使用", "unknown"] {
+                XCTAssertEqual(WidgetHighSpeedVisibility(selection: selection).resolve(appSetting: setting), setting)
+            }
+            XCTAssertTrue(WidgetHighSpeedVisibility(selection: "表示").resolve(appSetting: setting))
+            XCTAssertFalse(WidgetHighSpeedVisibility(selection: "非表示").resolve(appSetting: setting))
+        }
+    }
+
     func testHomeLineSelection_LegacyPreferencesShowAllAndChoiceRoundTrips() throws {
         var preferences: DisplayPreferences = try decode(#"{"defaultUsageChart":"daily"}"#)
         let lines = traffic(["A", "B"]).serviceInfoList

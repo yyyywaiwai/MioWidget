@@ -27,7 +27,9 @@ struct BillDetailContentView: View {
                         }
                     }
                 }
-                ForEach(detail.sections) { group in
+                // 同額・同名の複数回線や明細行も省略しない。明細ページは請求月ごとに作り直す。
+                ForEach(detail.sections.indices, id: \.self) { index in
+                    let group = detail.sections[index]
                     section(group.title, rows: group.items, subtotal: group.subtotalText) { item in
                         row(item: true) {
                             Text(item.title).font(.subheadline.weight(.semibold))
@@ -44,15 +46,15 @@ struct BillDetailContentView: View {
         }
     }
 
-    private func section<Item: Identifiable, Content: View>(
+    private func section<Item, Content: View>(
         _ title: String, rows: [Item], tax: Bool = false, subtotal: String? = nil,
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: tax ? AppSpacing.sm : AppSpacing.md) {
             Text(title).font(heading).accessibilityAddTraits(.isHeader)
-            ForEach(rows) { item in
-                content(item)
-                if item.id != rows.last?.id { Divider() }
+            ForEach(rows.indices, id: \.self) { index in
+                content(rows[index])
+                if index != rows.indices.last { Divider() }
             }
             if let subtotal {
                 row {

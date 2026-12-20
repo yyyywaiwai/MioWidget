@@ -22,13 +22,19 @@ enum MyIIJmioPayloadMapper {
         TrafficSummary(serviceInfoList: dataTraffic.dataTraffic.resolvedLines.map { resolved in
             let line = resolved.line
             let current = line.thisMonthDataList
+            let highSpeed: Bool? = switch current?.couponStatus {
+            case 0: false
+            case 1: true
+            default: nil
+            }
             let remaining = gigabytes(current?.availableDataTraffic, current?.availableDataTrafficUnit)
                 ?? (line.expireList.isEmpty ? line.couponValue : line.expireList.reduce(0) {
                     $0 + (gigabytes($1.remainingDataTraffic, $1.dataUnit) ?? 0)
                 })
             return .init(id: resolved.id, serviceCode: resolved.serviceCode, groupServiceCode: line.groupServiceCode,
                          totalCapacity: gigabytes(current?.maxDataTraffic, current?.maxDataTrafficUnit),
-                         remainingDataGB: remaining.map { max($0, 0) }, planName: resolved.planName, phoneNo: resolved.phone)
+                         remainingDataGB: remaining.map { max($0, 0) }, planName: resolved.planName, phoneNo: resolved.phone,
+                         highSpeedEnabled: resolved.lineServiceCode?.isEmpty == false ? highSpeed : nil)
         })
     }
 

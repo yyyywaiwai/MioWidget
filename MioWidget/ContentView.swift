@@ -5,6 +5,7 @@ struct ContentView: View {
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
     @State private var selectedSection: AppSection = .home
     @State private var isOnboardingPresented = false
+    @State private var showingAnnouncements = false
     @State private var dismissedError: UUID?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -14,12 +15,22 @@ struct ContentView: View {
             MainTabView(viewModel: viewModel, selectedSection: $selectedSection,
                         hasCompletedOnboarding: $hasCompletedOnboarding) { isOnboardingPresented = true }
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button(action: viewModel.refreshManually) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if selectedSection == .home {
+                            Button {
+                                showingAnnouncements = true
+                            } label: {
+                                Label("IIJmioのお知らせ", systemImage: "bell")
+                            }
+                        }
+                        Button {
+                            let request = selectedSection == .billing ? viewModel.billingRequest : .manual
+                            Task { await viewModel.refresh(request) }
+                        } label: {
                             if state.isLoading { ProgressView().controlSize(.small) }
                             else { Label("最新取得", systemImage: "arrow.clockwise") }
                         }
-                        .disabled(!viewModel.canSubmit)
+                        .disabled(state.isLoading || !viewModel.canSubmit)
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -31,6 +42,17 @@ struct ContentView: View {
                 }
                 .overlay { if state.isLoading && viewModel.payload == nil { LoadingOverlay() } }
                 .navigationTitle(selectedSection.rawValue).navigationBarTitleDisplayMode(.inline)
+        }
+        .alert(HighSpeedError.alertTitle, isPresented: Binding(
+            get: { state.highSpeedErrorMessage != nil && state.errorID != dismissedError },
+            set: { if !$0 { dismissedError = state.errorID } }
+        ), presenting: state.highSpeedErrorMessage) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { message in
+            Text(message)
+        }
+        .sheet(isPresented: $showingAnnouncements) {
+            MioAnnouncementsSheet(isMock: viewModel.isMock)
         }
         .fullScreenCover(isPresented: $isOnboardingPresented) {
             OnboardingFlowView(viewModel: viewModel) {
