@@ -43,6 +43,16 @@ struct HighSpeedConfigurationIntent: WidgetConfigurationIntent, DataWidgetOption
     var accentSettings: AccentColorSettings { .default }
 }
 
+@available(iOS 18.0, *)
+struct HighSpeedControlConfigurationIntent: ControlConfigurationIntent {
+    static var title: LocalizedStringResource = "高速通信の切り替え"
+    @Parameter(title: "切替回線", optionsProvider: HighSpeedLineOptions()) var lineID: String?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary { \.$lineID }
+    }
+}
+
 struct RemainingDataConfigurationIntent: WidgetConfigurationIntent, DataWidgetOptions {
     static var title: LocalizedStringResource = "IIJmio"
     static var description = IntentDescription("IIJmioの残量や使用量、請求額を表示します。")

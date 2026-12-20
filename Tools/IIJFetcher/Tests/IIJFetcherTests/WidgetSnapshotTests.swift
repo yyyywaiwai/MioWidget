@@ -149,6 +149,22 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertFalse(WidgetSnapshot(fetchedAt: fetchedAt, services: []).canSkipAutomaticRefresh(at: fetchedAt))
     }
 
+    func testControlRefresh_UsesThirtyMinuteWindowFromFetchOrSwitch() throws {
+        XCTAssertFalse(cached.canSkipControlRefresh(at: fetchedAt.addingTimeInterval(-1)))
+        XCTAssertTrue(cached.canSkipControlRefresh(at: fetchedAt.addingTimeInterval(1_799)))
+        XCTAssertFalse(cached.canSkipControlRefresh(at: fetchedAt.addingTimeInterval(1_800)))
+        XCTAssertFalse(WidgetSnapshot(fetchedAt: fetchedAt, services: []).canSkipControlRefresh(at: fetchedAt))
+
+        let busy = WidgetSnapshot(fetchedAt: fetchedAt, services: [], refreshStartedAt: fetchedAt.addingTimeInterval(3_600))
+        XCTAssertTrue(busy.canSkipControlRefresh(at: fetchedAt.addingTimeInterval(3_660)))
+
+        let payload = highSpeedPayload(at: fetchedAt, enabled: "A", disabled: "B")
+        let switchedAt = fetchedAt.addingTimeInterval(7_200)
+        let switched = try XCTUnwrap(WidgetSnapshot(payload: payload, update: .highSpeed("A", switchedAt)))
+        XCTAssertTrue(switched.canSkipControlRefresh(at: switchedAt.addingTimeInterval(1_799)))
+        XCTAssertFalse(switched.canSkipControlRefresh(at: switchedAt.addingTimeInterval(1_800)))
+    }
+
     func testPayloadSnapshot_UsesCurrentValuesThenFallbackAndPreservesTransientState() {
         let cases: [(Double?, Double?, WidgetSnapshot?, Double?, Double?)] = [
             (30, 18, active, 30, 18), (30, nil, cached, 30, 12), (nil, nil, cached, 20, 12),
@@ -356,6 +372,120 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(restored.services.map(\.dailyFetchedAt), [fetchedAt, fetchedAt])
         XCTAssertTrue(restored.canSkipAutomaticRefresh(at: changedAt.addingTimeInterval(59)))
         XCTAssertFalse(restored.canSkipAutomaticRefresh(at: changedAt.addingTimeInterval(60)))
+    }
+
+    func testHighSpeedControl_ResolvesLineLabelsSymbolsAndHintsAcrossStates() throws {
+        let payload = highSpeedPayload(at: fetchedAt, enabled: "A", disabled: "B")
+        let snapshot = try XCTUnwrap(WidgetSnapshot(payload: payload))
+
+        let genericPreview = WidgetHighSpeedControl.preview(snapshot: nil, lineID: nil)
+        XCTAssertEqual(genericPreview.title, "高速通信")
+        XCTAssertFalse(genericPreview.isOn)
+        XCTAssertEqual(genericPreview.symbol(for: false), "bolt.fill")
+
+        let linePreview = WidgetHighSpeedControl.preview(snapshot: snapshot, lineID: "B")
+        XCTAssertEqual(linePreview.title, "高速通信 · 回線2")
+        XCTAssertEqual(linePreview.symbol(for: false), "bolt.fill")
+
+        let loggedOut = WidgetHighSpeedControl(snapshot: snapshot, date: fetchedAt, lineID: "A", hasCredentials: false)
+        XCTAssertEqual(loggedOut.title, "高速通信")
+        XCTAssertFalse(loggedOut.isOn)
+        XCTAssertEqual(loggedOut.valueText(for: false), "要ログイン")
+        XCTAssertEqual(loggedOut.symbol(for: false), "simcard")
+        XCTAssertEqual(loggedOut.actionHint(for: true), "アプリでログイン")
+
+        let first = WidgetHighSpeedControl(snapshot: snapshot, date: fetchedAt, lineID: nil)
+        XCTAssertEqual(first.targetLineID, "A")
+        XCTAssertEqual(first.title, "高速通信 · 回線1")
+        XCTAssertTrue(first.isOn)
+        XCTAssertFalse(first.isRateLimited)
+        XCTAssertEqual(first.valueText(for: true), "オン")
+        XCTAssertEqual(first.valueText(for: false), "オフ")
+        XCTAssertEqual(first.symbol(for: true), "bolt.fill")
+        XCTAssertEqual(first.symbol(for: false), "tortoise.fill")
+        XCTAssertEqual(first.actionHint(for: true), "高速通信 · 回線1をオンにする")
+        XCTAssertEqual(first.actionHint(for: false), "高速通信 · 回線1をオフにする")
+        XCTAssertEqual(first.statusText(for: true), "高速通信 · 回線1 オン")
+
+        let second = WidgetHighSpeedControl(snapshot: snapshot, date: fetchedAt, lineID: "B")
+        XCTAssertEqual(second.targetLineID, "B")
+        XCTAssertEqual(second.title, "高速通信 · 回線2")
+        XCTAssertFalse(second.isOn)
+
+        let missing = WidgetHighSpeedControl(snapshot: snapshot, date: fetchedAt, lineID: "missing")
+        XCTAssertEqual(missing.targetLineID, "missing")
+        XCTAssertEqual(missing.state, .unavailable)
+        XCTAssertFalse(missing.isOn)
+        XCTAssertEqual(missing.valueText(for: false), "要設定")
+        XCTAssertEqual(missing.symbol(for: false), "simcard")
+
+        var limitedSnapshot = snapshot
+        limitedSnapshot.recordHighSpeedFailure(for: "A", error: HighSpeedError.tooFrequent, at: fetchedAt)
+        let limited = WidgetHighSpeedControl(snapshot: limitedSnapshot, date: deadline, lineID: "A")
+        XCTAssertTrue(limited.isRateLimited)
+        XCTAssertTrue(limited.isOn)
+        XCTAssertEqual(limited.valueText(for: true), "切替制限中")
+        XCTAssertEqual(limited.symbol(for: true), "hourglass")
+
+        var failedSnapshot = snapshot
+        failedSnapshot.recordHighSpeedFailure(for: "A", error: URLError(.timedOut), at: fetchedAt)
+        let failed = WidgetHighSpeedControl(snapshot: failedSnapshot, date: deadline, lineID: "A")
+        XCTAssertFalse(failed.isOn)
+        XCTAssertEqual(failed.valueText(for: false), "切替エラー")
+        XCTAssertEqual(failed.valueText(for: true), "再取得中")
+        XCTAssertEqual(failed.symbol(for: false), "exclamationmark.triangle.fill")
+        XCTAssertEqual(failed.symbol(for: true), "arrow.clockwise")
+        let failedRefreshing = WidgetHighSpeedControl(snapshot: failedSnapshot.updatingRefreshStart(deadline),
+                                                      date: deadline.addingTimeInterval(1), lineID: "A")
+        XCTAssertFalse(failedRefreshing.isOn)
+
+        let uninitialized = WidgetHighSpeedControl(snapshot: nil, date: fetchedAt, lineID: nil)
+        XCTAssertEqual(uninitialized.targetLineID, "")
+        XCTAssertEqual(uninitialized.state, .unknown)
+        XCTAssertEqual(uninitialized.valueText(for: false), "未取得")
+        XCTAssertEqual(uninitialized.valueText(for: true), "取得中")
+    }
+
+    func testHighSpeedControlAction_SwitchesOnlyConfirmedOppositeAndRefreshesUnknownStates() throws {
+        let payload = highSpeedPayload(at: fetchedAt, enabled: "A", disabled: "B")
+        let snapshot = try XCTUnwrap(WidgetSnapshot(payload: payload))
+
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: false, lineID: "A", snapshot: snapshot,
+                                                     hasCredentials: false, at: fetchedAt), .none)
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: true, lineID: "", snapshot: nil,
+                                                     hasCredentials: true, at: fetchedAt), .refresh)
+        let emptyBusy = WidgetSnapshot(fetchedAt: fetchedAt, services: [], refreshStartedAt: fetchedAt)
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: true, lineID: "", snapshot: emptyBusy,
+                                                     hasCredentials: true, at: deadline), .none)
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: false, lineID: "", snapshot: snapshot,
+                                                     hasCredentials: true, at: fetchedAt), .none)
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: false, lineID: "missing", snapshot: snapshot,
+                                                     hasCredentials: true, at: fetchedAt), .none)
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: false, lineID: "A", snapshot: snapshot,
+                                                     hasCredentials: true, at: fetchedAt),
+                       .setHighSpeed(lineID: "A", enabled: false))
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: true, lineID: "A", snapshot: snapshot,
+                                                     hasCredentials: true, at: fetchedAt), .none)
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: true, lineID: "B", snapshot: snapshot,
+                                                     hasCredentials: true, at: fetchedAt),
+                       .setHighSpeed(lineID: "B", enabled: true))
+
+        var failed = snapshot
+        failed.recordHighSpeedFailure(for: "A", error: URLError(.notConnectedToInternet), at: fetchedAt)
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: true, lineID: "A", snapshot: failed,
+                                                     hasCredentials: true, at: deadline), .refresh)
+
+        let unknown = try XCTUnwrap(WidgetSnapshot(payload: fixturePayload(at: fetchedAt, top: traffic(["A"]))))
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: true, lineID: "A", snapshot: unknown,
+                                                     hasCredentials: true, at: fetchedAt), .refresh)
+
+        var limited = snapshot
+        limited.recordHighSpeedFailure(for: "A", error: HighSpeedError.tooFrequent, at: fetchedAt)
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: false, lineID: "A", snapshot: limited,
+                                                     hasCredentials: true, at: fetchedAt.addingTimeInterval(59)), .none)
+        XCTAssertEqual(WidgetHighSpeedControl.action(forNewValue: false, lineID: "A", snapshot: limited,
+                                                     hasCredentials: true, at: fetchedAt.addingTimeInterval(60)),
+                       .setHighSpeed(lineID: "A", enabled: false))
     }
 
     func testUsageSamples_KeepPerLineTotalsAndMissingDaysAcrossTokyoMidnight() throws {

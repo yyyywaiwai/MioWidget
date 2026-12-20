@@ -101,4 +101,31 @@ final class HighSpeedTests: XCTestCase {
         }
         XCTAssertNil(AppLoadState.failure(for: .manual, error: MyIIJmioAPIError.httpError(429)).highSpeedErrorMessage)
     }
+
+    func testShortcutHighSpeed_ResolvesOperationAndTargetLineWithoutFallingBackOnMissingID() throws {
+        XCTAssertEqual(HighSpeedOperation.turnOn.resolve(current: false), true)
+        XCTAssertEqual(HighSpeedOperation.turnOn.resolve(current: true), true)
+        XCTAssertEqual(HighSpeedOperation.turnOff.resolve(current: true), false)
+        XCTAssertEqual(HighSpeedOperation.turnOff.resolve(current: false), false)
+        XCTAssertEqual(HighSpeedOperation.toggle.resolve(current: true), false)
+        XCTAssertEqual(HighSpeedOperation.toggle.resolve(current: false), true)
+
+        var summary = try top()
+        let first = try summary.resolveShortcutLine(id: nil)
+        XCTAssertEqual(first.line.id, "hdu00000001")
+        XCTAssertEqual(first.number, 1)
+        XCTAssertEqual(try summary.resolveShortcutLine(id: "  ").line.id, "hdu00000001")
+
+        let second = try summary.resolveShortcutLine(id: "hdu00000002")
+        XCTAssertEqual(second.line.id, "hdu00000002")
+        XCTAssertEqual(second.number, 2)
+
+        XCTAssertThrowsError(try summary.resolveShortcutLine(id: "missing")) { error in
+            XCTAssertEqual(error as? HighSpeedError, .unavailable)
+        }
+        summary.serviceInfoList[0].highSpeedEnabled = nil
+        XCTAssertThrowsError(try summary.resolveShortcutLine(id: nil)) { error in
+            XCTAssertEqual(error as? HighSpeedError, .unavailable)
+        }
+    }
 }

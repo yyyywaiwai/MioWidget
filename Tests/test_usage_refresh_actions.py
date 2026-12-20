@@ -44,6 +44,31 @@ for view in ("RemainingDataHomeViews", "MioAnnouncementsWidget", "MioHighSpeedWi
         f"{view} must use the shared switch"
     )
 
+bundle = (widgets / "RemainingDataWidget.swift").read_text()
+assert re.search(r"#available\(\s*iOS 18\.0\s*,\s*\*\s*\)\s*\{\s*MioHighSpeedControl\(\)", bundle), (
+    "Control Center toggle must be registered for iOS 18+"
+)
+control = (widgets / "MioHighSpeedControl.swift").read_text()
+assert "ControlWidgetToggle(" in control and ".privacySensitive()" in control, (
+    "Control Center toggle must use ControlWidgetToggle and redact on locked devices"
+)
+control_intent = (widgets / "SetControlHighSpeedIntent.swift").read_text()
+assert "SetValueIntent" in control_intent and ".requiresAuthentication" in control_intent, (
+    "Control Center toggle intent must conform to SetValueIntent and require authentication"
+)
+widget_update = (app.parent / "Shared/WidgetUpdate.swift").read_text()
+assert "ControlCenter.shared.reloadControls(ofKind: WidgetKind.highSpeedControl)" in widget_update, (
+    "Shared updates must reload the Control Center toggle"
+)
+shortcut_speed = (app / "SetHighSpeedIntent.swift").read_text()
+assert "struct SetHighSpeedIntent: AppIntent" in shortcut_speed and "setHighSpeedFromShortcut(" in shortcut_speed, (
+    "Shortcuts action must switch high-speed through coordinated WidgetRefreshService"
+)
+shortcuts_provider = (app / "RefreshDataIntent.swift").read_text()
+assert "AppShortcut(intent: SetHighSpeedIntent()" in shortcuts_provider, (
+    "AppShortcutsProvider must expose high-speed switching"
+)
+
 root = (app / "ContentView.swift").read_text()
 assert ".alert(HighSpeedError.alertTitle" in root, "Speed errors must not be shown as a generic refresh banner"
 assert 'systemImage: "bell"' in root and "MioAnnouncementsSheet(" in root, (

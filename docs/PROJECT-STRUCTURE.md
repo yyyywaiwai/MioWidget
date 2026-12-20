@@ -8,7 +8,7 @@ MioWidget は、MyIIJmio の GAPI と補助的な30日履歴を表示する iOS 
 | --- | --- | --- |
 | Xcode プロジェクト | `MioWidget.xcodeproj` | アプリ／拡張の設定 |
 | アプリターゲット・共有スキーム | `MioWidget` | `MioWidget.app` を生成し、拡張を組み込む |
-| 拡張ターゲット・共有スキーム | `RemainingDataWidget` | ホーム画面・ロック画面ウィジェット |
+| 拡張ターゲット・共有スキーム | `RemainingDataWidget` | ホーム画面・ロック画面ウィジェット、コントロールセンター（iOS 18+） |
 | SwiftPM パッケージ | `Tools/IIJFetcher` | 実通信 CLI と本番ロジックのユニットテスト |
 
 アプリと拡張の deployment target は iOS 17 です。パッケージは macOS 13 以降、Swift tools version 6.2 を指定しています。開発環境の OS / Xcode 条件は、利用する Xcode と SDK に合わせて確認してください。
@@ -21,6 +21,7 @@ MioWidget/
 ├── ContentView.swift           # AppViewModel 所有、オンボーディング、更新・エラー導線
 ├── GetDataIntent.swift         # 更新済みデータを JSON として返す App Intent
 ├── RefreshDataIntent.swift     # 更新・通知判定の App Intent / App Shortcuts
+├── SetHighSpeedIntent.swift    # 高速通信をオン・オフ・反転するショートカット用 App Intent
 ├── Model/AppSection.swift      # タブの識別子と表示名
 ├── ViewModel/
 │   ├── AppViewModel.swift      # 認証入力、設定、取得結果、ユーザー操作の調整
@@ -154,6 +155,7 @@ WidgetRefreshService
 | `Shared/WidgetTimelineSchedule.swift` | 次回更新要求、更新中・成功表示の期限、日本時間の午前0時の日付切り替え。WidgetKit 非依存 |
 | `Shared/WidgetRefreshCoordinator.swift` | 同じ拡張プロセス内で重なった自動更新の共有、失敗直後の再取得抑制 |
 | `Shared/WidgetUpdate.swift` | 高速通信の切り替えとウィジェットの手動更新で開始時刻を共有。期限切れや別の更新を検出した場合は高速通信の応答を保存しない |
+| `Shared/WidgetHighSpeedControl.swift` | コントロールセンター用トグルの回線解決、表示文言、状態別操作判定 |
 | `RemainingDataWidget/RemainingDataProvider.swift` | 更新結果／キャッシュから WidgetKit entry と timeline を構成 |
 | `RemainingDataWidget/RemainingDataPresentation.swift` | snapshot と設定から表示用の値を組み立て |
 | `RemainingDataWidget/RemainingDataHomeViews.swift` | Small／Medium／Large の表示。回線ごとのグラフを最大1／2／4件配置 |
@@ -161,10 +163,11 @@ WidgetRefreshService
 | `RemainingDataWidget/RemainingDataMeters.swift` | 残量リング、回線間で縦軸をそろえた棒グラフ |
 | `RemainingDataWidget/WidgetRefreshControls.swift` | ホーム画面用の更新操作・状態表示 |
 | `RemainingDataWidget/RefreshWidgetIntent.swift` | 手動更新とスナップショット状態の同期 |
-| `RemainingDataWidget/ConfigurationAppIntent.swift` | ウィジェットごとの表示データ、回線候補、配色、高速通信スイッチの表示設定 |
-| `RemainingDataWidget/RemainingDataWidget.swift` | 3種類のウィジェットの登録とサイズ別の表示 |
+| `RemainingDataWidget/ConfigurationAppIntent.swift` | ウィジェット・コントロールごとの表示データ、回線候補、配色、高速通信スイッチの表示設定 |
+| `RemainingDataWidget/RemainingDataWidget.swift` | ウィジェットとコントロール（iOS 18+）の登録とサイズ別の表示 |
 | `RemainingDataWidget/WidgetHighSpeedToggle.swift`、`SetWidgetHighSpeedIntent.swift` | 対象回線と切り替え先の指定、更新中・失敗時の表示 |
 | `RemainingDataWidget/MioHighSpeedWidget.swift` | ロック画面専用の高速通信切り替え |
+| `RemainingDataWidget/MioHighSpeedControl.swift`、`SetControlHighSpeedIntent.swift` | iOS 18以降のコントロールセンター用高速通信トグル |
 | `RemainingDataWidget/MioAnnouncementsWidget.swift` | ホーム画面でのお知らせの表示と記事へのリンク |
 
 ホーム画面の高速通信スイッチは `DisplayPreferences.showsWidgetHighSpeedToggle`（初期値はオフ）に従います。個別に「表示」「非表示」を指定した場合はそちらを優先します。従来のロック画面表示はタップでアプリを開き、高速通信は表示設定の対象外の専用ウィジェットで切り替えます。
@@ -180,7 +183,7 @@ WidgetRefreshService
 - `UsageAlertDelivery` は App Group 内の記録とファイルロックを使い、アプリ・Widget・Shortcuts 間の重複登録を抑えます。
 - `UsageAlertNotifier` は通知許可、設定、アカウントの整合性を確認してローカル通知を登録します。通知登録の失敗は更新ログへ記録し、成功したデータ更新を失敗へ変更しません。
 - 通知は更新時の判定です。モック、欠測、古い期間、30日表だけの取得は通知対象にしません。常時監視や APNs / Firebase サーバーによる通知ではありません。
-- `RefreshDataIntent` は更新・ウィジェット再読み込み・通知判定を行います。`GetDataIntent` は同じ更新経路の結果を JSON テキストで返します。
+- `RefreshDataIntent` は更新・ウィジェット再読み込み・通知判定を行います。`GetDataIntent` は同じ更新経路の結果を JSON テキストで返します。`SetHighSpeedIntent` は必要に応じて最新の回線状態を確認したうえで高速通信を切り替え、ウィジェットとコントロールセンターを更新します。
 - 「データを取得」は個人情報を返すため端末認証を要求します。資格情報・認証トークンは返しません。`thirtyDayUsage` は既存キャッシュのみを利用します。
 
 通知済み記録は日次／月次の再登録を抑える仕組みであり、OS への登録直後にプロセスが終了する場合まで含めた厳密な一度限り配送の保証ではありません。実機での通知表示とロジックのテスト成功は区別します。

@@ -13,7 +13,7 @@ extension WidgetRefreshService {
         let log = RefreshLogStore()
         do {
             let outcome = try await refresh(trigger)
-            if trigger == .shortcut { WidgetCenter.shared.reloadAllTimelines() }
+            if trigger == .shortcut { WidgetUpdate.reloadAll() }
             let output = try transform(outcome)
             log.append(trigger)
             return output

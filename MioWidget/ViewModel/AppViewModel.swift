@@ -77,7 +77,7 @@ final class AppViewModel {
         payload = nil
         state = .ready
         service.clearSessionArtifacts()
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetUpdate.reloadAll()
     }
 
     /// nil・不正な値・既定値と同じ値を渡すと既定値に戻す。次回ログインから反映される。
@@ -146,7 +146,7 @@ final class AppViewModel {
             if let updated {
                 payload = updated
                 // 切り替え時は WidgetUpdate.finish() が更新中の表示も含めて再描画する。
-                if speedUpdate == nil { WidgetCenter.shared.reloadAllTimelines() }
+                if speedUpdate == nil { WidgetUpdate.reloadAll() }
             }
             if let loginSource { updateLogin(after: loginSource) }
             state = .ready

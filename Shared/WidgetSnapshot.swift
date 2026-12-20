@@ -3,6 +3,7 @@ import Foundation
 enum WidgetKind {
     static let remainingData = "RemainingDataWidget"
     static let highSpeed = "MioHighSpeedWidget"
+    static let highSpeedControl = "MioHighSpeedControl"
     static let announcements = "MioAnnouncementsWidget"
 }
 
@@ -145,6 +146,13 @@ struct WidgetSnapshot: Codable, Equatable {
         // 切替直後の全ウィジェットの再描画で、変更前のサーバーキャッシュを取得しない。
         return !services.isEmpty && [fetchedAt, highSpeedChangedAt].compactMap { $0 }.contains {
             (0..<60).contains(date.timeIntervalSince($0))
+        }
+    }
+
+    func canSkipControlRefresh(at date: Date) -> Bool {
+        if isRefreshing(at: date) { return true }
+        return !services.isEmpty && [fetchedAt, highSpeedChangedAt].compactMap { $0 }.contains {
+            (0..<WidgetTimelineSchedule.refreshInterval).contains(date.timeIntervalSince($0))
         }
     }
 

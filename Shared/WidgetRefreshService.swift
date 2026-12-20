@@ -1,5 +1,17 @@
 import Foundation
 
+struct ShortcutHighSpeedResult: Equatable {
+    let lineID: String
+    let lineNumber: Int
+    let enabled: Bool
+    let changed: Bool
+}
+
+struct ShortcutSwitchFailure: Error {
+    let lineID: String
+    let underlying: Error
+}
+
 struct WidgetRefreshService {
     enum LoginSource { case gapiToken, gapiKeychain, gapiManual, mock }
     typealias RefreshOutcome = (payload: AggregatePayload, loginSource: LoginSource, json: String?)
@@ -106,6 +118,61 @@ struct WidgetRefreshService {
             AppGroup.snapshot.save(updated)
         }
         return latest
+    }
+
+    func setHighSpeedFromShortcut(operation: HighSpeedOperation, lineID: String?,
+                                  update: WidgetUpdate) async throws -> ShortcutHighSpeedResult {
+        guard let credentials = try AppGroup.credentials.load() else { throw WidgetRefreshError.missingCredentials }
+        let now = Date()
+        let snapshot = update.activeSnapshot
+        let hasFreshCache = AppGroup.payload.load() != nil
+            && snapshot?.failedHighSpeedLineIDs?.isEmpty != false
+            && snapshot?.services.isEmpty == false
+            && [snapshot?.fetchedAt, snapshot?.highSpeedChangedAt].compactMap { $0 }.contains {
+                (0..<60).contains(now.timeIntervalSince($0))
+            }
+        if !hasFreshCache {
+            if credentials.isMock {
+                if AppGroup.payload.load() == nil {
+                    _ = save(MockPayloadProvider.aggregatePayload(), source: .mock, trigger: .shortcutHighSpeed)
+                }
+            } else {
+                let existing = AppGroup.payload.load()
+                let (refreshed, daily) = try await authenticated(credentials) { auth in
+                    if let existing {
+                        let latest = try await gapiClient.fetchTop(credentials: auth, forceUpdate: true)
+                        if let merged = PayloadRefreshPolicy.mergingTop(latest.top, dailyUsage: latest.dailyUsage, into: existing) {
+                            return (PayloadRefreshPolicy.retainingHistory(in: merged, from: existing), latest.dailyUsage)
+                        }
+                    }
+                    let full = try await gapiClient.fetchAll(credentials: auth, forceUpdate: true)
+                    return (PayloadRefreshPolicy.retainingHistory(in: full, from: existing), full.dailyUsage)
+                }
+                try Task.checkCancellation()
+                guard try AppGroup.credentials.load() == credentials,
+                      let active = update.activeSnapshot else { throw HighSpeedError.unconfirmed }
+                AppGroup.payload.save(refreshed)
+                if let updatedSnapshot = WidgetSnapshot(payload: refreshed, fallback: active, update: .traffic(daily)) {
+                    AppGroup.snapshot.save(updatedSnapshot)
+                }
+            }
+        }
+        guard let currentPayload = AppGroup.payload.load() else { throw HighSpeedError.unavailable }
+        let (line, lineNumber) = try currentPayload.top.resolveShortcutLine(id: lineID)
+        guard let currentEnabled = line.highSpeedEnabled else { throw HighSpeedError.unavailable }
+        if let retryAfter = update.activeSnapshot?.highSpeedService(id: line.id)?.highSpeedRetryAfter, Date() < retryAfter {
+            throw HighSpeedError.tooFrequent
+        }
+        let targetEnabled = operation.resolve(current: currentEnabled)
+        if currentEnabled == targetEnabled {
+            return ShortcutHighSpeedResult(lineID: line.id, lineNumber: lineNumber, enabled: targetEnabled, changed: false)
+        }
+        do {
+            _ = try await setHighSpeed(enabled: targetEnabled, lineID: line.id, update: update)
+            return ShortcutHighSpeedResult(lineID: line.id, lineNumber: lineNumber, enabled: targetEnabled, changed: true)
+        } catch {
+            throw ShortcutSwitchFailure(lineID: line.id, underlying: error)
+        }
     }
 
     func fetchWebBilling() async throws -> BillSummaryResponse {

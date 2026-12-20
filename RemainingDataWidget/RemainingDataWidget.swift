@@ -7,6 +7,9 @@ struct MioWidgetBundle: WidgetBundle {
         RemainingDataWidget()
         MioHighSpeedWidget()
         MioAnnouncementsWidget()
+        if #available(iOS 18.0, *) {
+            MioHighSpeedControl()
+        }
     }
 }
 

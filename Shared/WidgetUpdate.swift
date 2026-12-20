@@ -25,6 +25,17 @@ struct WidgetUpdate {
             }
             AppGroup.snapshot.save(latest.updatingRefreshStart(nil))
         }
+        Self.reloadAll()
+    }
+
+    @MainActor static func reloadControls() {
+        if #available(iOS 18.0, *) {
+            ControlCenter.shared.reloadControls(ofKind: WidgetKind.highSpeedControl)
+        }
+    }
+
+    @MainActor static func reloadAll() {
         WidgetCenter.shared.reloadAllTimelines()
+        reloadControls()
     }
 }

@@ -24,5 +24,12 @@ struct MioWidgetShortcuts: AppShortcutsProvider {
                     phrases: ["\(.applicationName)のデータを取得"],
                     shortTitle: "データを取得",
                     systemImageName: "chart.bar.doc.horizontal")
+        AppShortcut(intent: SetHighSpeedIntent(),
+                    phrases: [
+                        "\(.applicationName)の高速通信を切り替える",
+                        "\(.applicationName)で高速通信を\(\.$operation)"
+                    ],
+                    shortTitle: "高速通信の切り替え",
+                    systemImageName: "bolt.fill")
     }
 }

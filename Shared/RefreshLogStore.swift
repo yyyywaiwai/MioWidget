@@ -3,7 +3,7 @@ import Foundation
 struct RefreshLogEntry: Codable, Identifiable {
     enum Trigger: String, Codable {
         case widgetAutomatic, widgetManual, appAutomatic, appManual, appUsageHistory
-        case appWebBilling, appHighSpeed, widgetHighSpeed, shortcut, usageAlert
+        case appWebBilling, appHighSpeed, widgetHighSpeed, controlHighSpeed, shortcutHighSpeed, shortcut, usageAlert
 
         var displayName: String {
             switch self {
@@ -15,6 +15,8 @@ struct RefreshLogEntry: Codable, Identifiable {
             case .appWebBilling: "請求（会員サイト）"
             case .appHighSpeed: "高速通信（アプリ）"
             case .widgetHighSpeed: "高速通信（ウィジェット）"
+            case .controlHighSpeed: "高速通信（コントロール）"
+            case .shortcutHighSpeed: "高速通信（ショートカット）"
             case .shortcut: "ショートカット"
             case .usageAlert: "使いすぎ通知"
             }

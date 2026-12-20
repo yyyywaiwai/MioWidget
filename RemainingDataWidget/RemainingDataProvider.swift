@@ -46,6 +46,7 @@ struct RemainingDataProvider<Intent: WidgetConfigurationIntent & DataWidgetOptio
             // 別の構成が先に取得を終えた、または手動更新が始まった場合は通信しない。
             guard AppGroup.snapshot.load()?.canSkipAutomaticRefresh(at: Date()) != true else { return }
             _ = try await WidgetRefreshService().refreshAndLog(.widgetAutomatic)
+            await WidgetUpdate.reloadControls()
         }
         return AppGroup.snapshot.load()
     }
