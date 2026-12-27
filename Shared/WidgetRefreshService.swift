@@ -20,7 +20,7 @@ struct WidgetRefreshService {
     private let debugStore = DebugResponseStore.shared
 
     func refresh(_ trigger: RefreshLogEntry.Trigger, manualCredentials: Credentials? = nil,
-                 forceManualLogin: Bool = false) async throws -> RefreshOutcome {
+                 forceManualLogin: Bool = false, update: WidgetUpdate? = nil) async throws -> RefreshOutcome {
         debugStore.clear()
         let manualMock = manualCredentials?.isMock == true
         let stored = forceManualLogin || manualMock ? nil : try AppGroup.credentials.load()
@@ -28,7 +28,8 @@ struct WidgetRefreshService {
         if manualMock || stored?.isMock == true {
             if manualMock, let manualCredentials { try AppGroup.credentials.save(manualCredentials) }
             let sample = MockPayloadProvider.aggregatePayload(previous: AppGroup.payload.load())
-            return save(sample, source: .mock, trigger: trigger)
+            return await completeRefresh(sample, daily: sample.dailyUsage, source: .mock, trigger: trigger,
+                                         accountID: MockPayloadProvider.credentials.mioId, update: update)
         }
 
         // 同日の履歴を再利用できるのはウィジェット自動更新だけ。
@@ -38,17 +39,18 @@ struct WidgetRefreshService {
         let force = recentSwitch || (trigger != .appAutomatic && trigger != .widgetAutomatic)
         let cached = trigger == .widgetAutomatic ? AppGroup.payload.load() : nil
         let login: LoginSource = manualCredentials == nil ? .gapiKeychain : .gapiManual
-        let (fetched, daily, source) = try await authenticated(manualCredentials ?? stored, force: forceManualLogin) { credentials in
+        let (fetched, daily, source, accountID) = try await authenticated(manualCredentials ?? stored, force: forceManualLogin) { credentials in
             let source = credentials == nil ? .gapiToken : login
+            let session = try await gapiClient.session(for: credentials)
             if let cached, PayloadRefreshPolicy.canReuseHistory(cached: cached, forceUpdate: force,
-                needsFreshMonthlyUsage: AppGroup.usageAlerts.load()?.needsFreshMonthlyUsage == true) {
-                let latest = try await gapiClient.fetchTop(credentials: credentials, forceUpdate: force)
+                needsFreshHistory: AppGroup.usageAlerts.load()?.needsFreshHistory == true) {
+                let latest = try await gapiClient.fetchTop(session: session, forceUpdate: force)
                 if let merged = PayloadRefreshPolicy.mergingTop(latest.top, dailyUsage: latest.dailyUsage, into: cached) {
-                    return (merged, latest.dailyUsage, source)
+                    return (merged, latest.dailyUsage, source, session.mioId)
                 }
             }
-            let full = try await gapiClient.fetchAll(credentials: credentials, forceUpdate: force)
-            return (full, full.dailyUsage, source)
+            let full = try await gapiClient.fetchAll(session: session, forceUpdate: force)
+            return (full, full.dailyUsage, source, session.mioId)
         }
         let switchedDuringFetch = (AppGroup.snapshot.load()?.highSpeedChangedAt ?? .distantPast) >= startedAt
         let payload = PayloadRefreshPolicy.retainingHistory(in: fetched, from: AppGroup.payload.load(),
@@ -56,12 +58,9 @@ struct WidgetRefreshService {
         try Task.checkCancellation()
         if !forceManualLogin, try AppGroup.credentials.load() != stored { throw CancellationError() }
         if let manualCredentials, manualCredentials != stored { try AppGroup.credentials.save(manualCredentials) }
-        let result = save(payload, source: source, trigger: trigger, update: .traffic(daily))
-        // 通知にはキャッシュとマージする前の新しい値だけを渡す。
-        if let accountID = try? AppGroup.session.load()?.mioId {
-            await UsageAlertNotifier.notify(payload: payload, freshDailyUsage: daily, accountID: accountID)
-        }
-        return result
+        let crossedMidnight = !UsageDateLabel.calendar.isDate(startedAt, inSameDayAs: Date())
+        return await completeRefresh(payload, daily: daily, source: source, trigger: trigger, accountID: accountID,
+                                     update: update, skipSwitch: switchedDuringFetch || crossedMidnight)
     }
 
     /// 利用量タブ専用。取得中に別プロセスが更新したキャッシュを巻き戻さない。
@@ -86,28 +85,98 @@ struct WidgetRefreshService {
         return latest
     }
 
-    func setHighSpeed(enabled: Bool, lineID: String, update: WidgetUpdate) async throws -> AggregatePayload {
+    @MainActor
+    private func applyDailyLimit(_ limit: Int, payload: AggregatePayload, daily: [DailyUsageService],
+                                 accountID: String, update: WidgetUpdate?) async -> (payload: AggregatePayload, alerts: [UsageAlert]) {
+        guard let current = AppGroup.snapshot.load(), current.fetchedAt == payload.fetchedAt,
+              !current.isRefreshing(at: Date()) || update?.activeSnapshot != nil else { return (payload, []) }
+        let previous = DailyHighSpeedLimit.store.load() ?? DailyHighSpeedLimit()
+        var history = previous
+        let changes = history.changes(top: payload.top, freshDailyUsage: daily, limitMB: limit,
+                                      accountID: accountID, now: Date())
+        if history != previous { DailyHighSpeedLimit.store.save(history) }
+        guard !changes.isEmpty, let active = update ?? WidgetUpdate() else { return (payload, []) }
+        defer { if update == nil { active.finish() } }
+
+        var result = payload
+        var alerts: [UsageAlert] = []
+        for change in changes {
+            guard !Task.isCancelled, let snapshot = active.activeSnapshot, snapshot.fetchedAt == result.fetchedAt,
+                  let line = snapshot.highSpeedService(id: change.lineID),
+                  line.highSpeedEnabled == !change.enabled else { break }
+            if let retryAfter = line.highSpeedRetryAfter, Date() < retryAfter { continue }
+            do {
+                result = try await setHighSpeed(enabled: change.enabled, lineID: change.lineID, update: active,
+                                                automatic: change)
+                if let alert = change.alert { alerts.append(alert) }
+                RefreshLogStore().append(.dailyHighSpeedLimit)
+            } catch is CancellationError {
+                break
+            } catch {
+                if var latest = active.activeSnapshot {
+                    latest.recordHighSpeedFailure(for: change.lineID, error: error, at: Date())
+                    AppGroup.snapshot.save(latest)
+                }
+                RefreshLogStore().append(.dailyHighSpeedLimit, error: "回線\(change.lineNumber): \(HighSpeedError.message(for: error))")
+            }
+        }
+        return (result, alerts)
+    }
+
+    private func cancelAutomaticRestore(lineID: String) {
+        guard var history = DailyHighSpeedLimit.store.load() else { return }
+        history.cancelRestore(lineID: lineID)
+        DailyHighSpeedLimit.store.save(history)
+    }
+
+    func setHighSpeed(enabled: Bool, lineID: String, update: WidgetUpdate,
+                      automatic: DailyHighSpeedLimit.Change? = nil) async throws -> AggregatePayload {
         guard let credentials = try AppGroup.credentials.load() else { throw WidgetRefreshError.missingCredentials }
         guard let cached = AppGroup.payload.load(),
               let line = cached.top.switchableLine(id: lineID) else { throw HighSpeedError.unavailable }
-        if line.highSpeedEnabled == enabled { return cached }
+        if line.highSpeedEnabled == enabled {
+            guard automatic == nil else { throw CancellationError() }
+            cancelAutomaticRestore(lineID: lineID)
+            return cached
+        }
 
-        if !credentials.isMock {
+        func checkAutomaticChange(accountID: String) throws {
+            guard let automatic else { return }
+            guard automatic.accountID == accountID, automatic.serviceCode == line.serviceCode,
+                  automatic.lineID == lineID, automatic.enabled == enabled,
+                  Date() < automatic.resetAt, AppGroup.usageAlerts.load()?.dailyHighSpeedLimitMB == automatic.limitMB,
+                  update.activeSnapshot?.highSpeedService(id: lineID)?.highSpeedEnabled == !enabled else {
+                throw CancellationError()
+            }
+        }
+        if credentials.isMock {
+            try checkAutomaticChange(accountID: MockPayloadProvider.credentials.mioId)
+        } else {
             try await authenticated(credentials) {
                 let session = try await gapiClient.session(for: $0)
                 guard try AppGroup.credentials.load() == credentials else { throw CancellationError() }
                 guard update.activeSnapshot != nil else { throw HighSpeedError.unconfirmed }
+                try checkAutomaticChange(accountID: session.mioId)
                 try await gapiClient.setHighSpeed(enabled: enabled, line: line, session: session)
             }
         }
-        // 応答で回線と変更後の状態を確認してから該当回線だけ更新。利用量の取得時刻は進めない。
-        try Task.checkCancellation()
+        // サーバーが切替を確定した後は、表示の更新が中断されても復帰対象を残す。
         guard try AppGroup.credentials.load() == credentials, var latest = AppGroup.payload.load(),
               latest.top.switchableLine(id: lineID)?.serviceCode == line.serviceCode,
               let index = latest.top.serviceInfoList.firstIndex(where: { $0.id == lineID }) else {
             throw HighSpeedError.unavailable
         }
+        if let automatic {
+            if AppGroup.usageAlerts.load()?.dailyHighSpeedLimitMB != nil {
+                var history = DailyHighSpeedLimit.store.load() ?? DailyHighSpeedLimit()
+                history.recordSuccess(automatic)
+                DailyHighSpeedLimit.store.save(history)
+            }
+        } else {
+            cancelAutomaticRestore(lineID: lineID)
+        }
         // 送信後に別の更新が開始した場合、古い応答では共有キャッシュを更新しない。
+        try Task.checkCancellation()
         guard let snapshot = update.activeSnapshot,
               latest.top.serviceInfoList[index].highSpeedEnabled == line.highSpeedEnabled else {
             throw HighSpeedError.unconfirmed
@@ -134,7 +203,7 @@ struct WidgetRefreshService {
         if !hasFreshCache {
             if credentials.isMock {
                 if AppGroup.payload.load() == nil {
-                    _ = save(MockPayloadProvider.aggregatePayload(), source: .mock, trigger: .shortcutHighSpeed)
+                    save(MockPayloadProvider.aggregatePayload(), trigger: .shortcutHighSpeed)
                 }
             } else {
                 let existing = AppGroup.payload.load()
@@ -165,6 +234,7 @@ struct WidgetRefreshService {
         }
         let targetEnabled = operation.resolve(current: currentEnabled)
         if currentEnabled == targetEnabled {
+            cancelAutomaticRestore(lineID: line.id)
             return ShortcutHighSpeedResult(lineID: line.id, lineNumber: lineNumber, enabled: targetEnabled, changed: false)
         }
         do {
@@ -221,8 +291,8 @@ struct WidgetRefreshService {
         return try await request(credentials)
     }
 
-    private func save(_ payload: AggregatePayload, source: LoginSource, trigger: RefreshLogEntry.Trigger,
-                      update: WidgetSnapshot.UsageUpdate = .full) -> RefreshOutcome {
+    private func save(_ payload: AggregatePayload, trigger: RefreshLogEntry.Trigger,
+                      update: WidgetSnapshot.UsageUpdate = .full) {
         AppGroup.payload.save(payload)
         if let snapshot = WidgetSnapshot(payload: payload, fallback: AppGroup.snapshot.load(), update: update) {
             let expiry = trigger == .widgetAutomatic ? nil : Date().addingTimeInterval(3)
@@ -230,18 +300,38 @@ struct WidgetRefreshService {
         } else {
             AppGroup.snapshot.clear()
         }
-        let text = DebugPrettyFormatter.prettyJSONString(payload)
+    }
+
+    private func completeRefresh(_ payload: AggregatePayload, daily: [DailyUsageService], source: LoginSource,
+                                 trigger: RefreshLogEntry.Trigger, accountID: String, update: WidgetUpdate?,
+                                 skipSwitch: Bool = false) async -> RefreshOutcome {
+        save(payload, trigger: trigger, update: .traffic(daily))
+        var result = payload
+        let settings = AppGroup.usageAlerts.load() ?? .default
+        // 通知と自動切替にはキャッシュで補完する前の新しい値だけを渡す。
+        var alerts = UsageAlert.candidates(payload: payload, freshDailyUsage: daily, settings: settings,
+                                           accountID: accountID, now: Date())
+        if !skipSwitch, let limit = settings.dailyHighSpeedLimitMB, limit > 0 {
+            let outcome = await applyDailyLimit(limit, payload: payload, daily: daily, accountID: accountID, update: update)
+            result = outcome.payload
+            alerts.insert(contentsOf: outcome.alerts, at: 0)
+        }
+        if source != .mock {
+            await UsageAlertNotifier.notify(alerts, settings: settings, accountID: accountID)
+        }
+        let text = DebugPrettyFormatter.prettyJSONString(result)
         if let text {
             debugStore.appendResponse(title: "AggregatePayload", path: "payload", category: .api,
                                       rawText: text, formattedText: text)
         }
-        return (payload, source, text)
+        return (result, source, text)
     }
 
     func clearSessionArtifacts() {
         gapiClient.clearPersistedSession()
         AppGroup.payload.clear()
         AppGroup.snapshot.clear()
+        DailyHighSpeedLimit.store.clear()
         debugStore.clear()
     }
 }

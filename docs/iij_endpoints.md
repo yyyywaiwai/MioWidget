@@ -56,7 +56,9 @@ MioWidget は `dataDetailFlag=1` を指定し、`/lineInfo` の先頭回線の `
 `/dataTraffic` の `thisMonthDataList.couponStatus` が `1` ならオン、`0` ならオフ。状態や回線コードが不明な場合は切り替えない。
 
 `POST /couponStatus` に対象回線の `serviceCode`、`lineServiceCode` と変更後の `couponStatus`（数値）を JSON で送る。
-応答の `statusCode`、`mioId`、両コードと設定値を照合する。短時間に続けて切り替えると HTTP 429 が返る場合がある。クライアントは JSON の `statusCode` が 429 の場合も同じ切替制限として扱い、1分以上待つよう案内する。自動では再送しない。
+応答の `statusCode`、`mioId`、両コードと設定値を照合する。短時間に続けて切り替えると HTTP 429 が返る場合がある。クライアントは JSON の `statusCode` が 429 の場合も同じ切替制限として扱い、1分以上待つよう案内する。タイマーによる再送はしない。
+
+「高速通信の自動オフ」を設定した場合も同じ API を使う。通常のデータ更新時に当日の高速通信量を回線別に判定する。切替制限中の回線は見送り、制限が解けた後のデータ更新時に再判定する。
 
 ### お知らせ
 

@@ -36,10 +36,7 @@ struct UsageAlertDelivery {
 #if os(iOS)
 @MainActor
 enum UsageAlertNotifier {
-    static func notify(payload: AggregatePayload, freshDailyUsage: [DailyUsageService], accountID: String) async {
-        let settings = AppGroup.usageAlerts.load() ?? .default
-        let alerts = UsageAlert.candidates(payload: payload, freshDailyUsage: freshDailyUsage,
-                                           settings: settings, accountID: accountID, now: Date())
+    static func notify(_ alerts: [UsageAlert], settings: UsageAlertSettings, accountID: String) async {
         guard !alerts.isEmpty else { return }
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus
@@ -52,7 +49,7 @@ enum UsageAlertNotifier {
                 guard (AppGroup.usageAlerts.load() ?? .default) == settings,
                       try AppGroup.session.load()?.mioId == accountID else { throw CancellationError() }
                 let content = UNMutableNotificationContent()
-                content.title = "使いすぎアラート"
+                content.title = alert.title
                 content.body = alert.body
                 content.sound = .default
                 try await center.add(.init(identifier: alert.identifier, content: content, trigger: nil))

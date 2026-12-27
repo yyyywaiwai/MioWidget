@@ -44,8 +44,8 @@ final class UsageAlertTests: XCTestCase {
         XCTAssertTrue(alerts(payload(daily: -1, monthly: -1)).isEmpty)
         XCTAssertEqual(alerts(current, daily: []).count, 1)
         XCTAssertEqual(alerts(payload(historyFetchedAt: now.addingTimeInterval(-60))).count, 1)
-        XCTAssertFalse(UsageAlertSettings.default.needsFreshMonthlyUsage)
-        XCTAssertTrue(UsageAlertSettings(isEnabled: true, monthlyThresholdMB: 1, dailyThresholdMB: nil).needsFreshMonthlyUsage)
+        XCTAssertFalse(UsageAlertSettings.default.needsFreshHistory)
+        XCTAssertTrue(UsageAlertSettings(isEnabled: true, monthlyThresholdMB: 1, dailyThresholdMB: nil).needsFreshHistory)
 
         let nextMonth = try XCTUnwrap(UsageDateLabel.calendar.date(byAdding: .month, value: 1, to: now))
         XCTAssertEqual(alerts(current, now: nextDay).count, 1)

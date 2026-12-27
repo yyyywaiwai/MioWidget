@@ -4,14 +4,24 @@ import Foundation
 struct UsageAlertSettings: Codable, Equatable {
     var isEnabled = false
     var monthlyThresholdMB, dailyThresholdMB: Int?
+    var dailyHighSpeedLimitMB: Int?
 
     static let `default` = UsageAlertSettings()
-    var needsFreshMonthlyUsage: Bool { isEnabled && (monthlyThresholdMB ?? 0) > 0 }
+    // /dataTraffic に当日の高速通信量が含まれない回線では /pastDataTraffic が必要。
+    var needsFreshHistory: Bool {
+        (isEnabled && (monthlyThresholdMB ?? 0) > 0) || (dailyHighSpeedLimitMB ?? 0) > 0
+    }
 }
 
 struct UsageAlert: Equatable {
     let identifier, body: String
     let expiresAt: Date
+    var title = "使いすぎアラート"
+
+    static func digest(_ components: [String]) -> String {
+        let key = components.map { "\($0.utf8.count):\($0)" }.joined()
+        return SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
 
     static func candidates(payload: AggregatePayload, freshDailyUsage: [DailyUsageService],
                            settings: UsageAlertSettings, accountID: String, now: Date) -> [UsageAlert] {
@@ -36,9 +46,8 @@ struct UsageAlert: Equatable {
                 let totalMB = entry.total * unit
                 guard totalMB.isFinite, totalMB > Double(threshold),
                       (entry.highSpeed ?? 0) >= 0, (entry.lowSpeed ?? 0) >= 0 else { return }
-                let key = [accountID, line.id, period, label].map { "\($0.utf8.count):\($0)" }.joined()
-                let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-                alerts.append(UsageAlert(identifier: "usage-alert.\(digest)",
+                let id = digest([accountID, line.id, period, label])
+                alerts.append(UsageAlert(identifier: "usage-alert.\(id)",
                     body: "\(name)の\(period)の使用量が\(threshold) MBを超えました。", expiresAt: until))
             }
 
