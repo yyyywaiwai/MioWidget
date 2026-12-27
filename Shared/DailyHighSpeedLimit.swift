@@ -13,7 +13,7 @@ struct DailyHighSpeedLimit: Codable, Equatable {
     private var stops: [String: Stop] = [:]
 
     struct Change {
-        let accountID, lineID, serviceCode: String
+        let accountID, lineID, serviceCode, dayLabel: String
         let lineNumber, limitMB: Int
         let resetAt: Date
         let enabled: Bool
@@ -22,10 +22,10 @@ struct DailyHighSpeedLimit: Codable, Equatable {
 
         var alert: UsageAlert? {
             guard !enabled else { return nil }
-            let id = UsageAlert.digest([owner, lineID, String(resetAt.timeIntervalSince1970)])
-            return UsageAlert(identifier: "high-speed-limit.\(id)",
+            let dailyID = UsageAlert.identifier(accountID: accountID, lineID: lineID, period: "今日", label: dayLabel)
+            return UsageAlert(identifier: "high-speed-limit.\(dailyID)",
                               body: "回線\(lineNumber)の高速通信量が1日の上限（\(limitMB) MB）に達したため、高速通信をオフにしました。",
-                              expiresAt: resetAt, title: "高速通信の自動オフ")
+                              expiresAt: resetAt, title: "高速通信の自動オフ", replacesIdentifier: dailyID)
         }
     }
 
@@ -51,7 +51,7 @@ struct DailyHighSpeedLimit: Codable, Equatable {
             } else {
                 guard used < Double(limitMB), sameOwner, let stop, stop.shouldRestore, now >= stop.resetAt else { continue }
             }
-            changes.append(Change(accountID: accountID, lineID: line.id, serviceCode: code,
+            changes.append(Change(accountID: accountID, lineID: line.id, serviceCode: code, dayLabel: today,
                                   lineNumber: index + 1, limitMB: limitMB, resetAt: resetAt, enabled: !enabled))
         }
         return changes

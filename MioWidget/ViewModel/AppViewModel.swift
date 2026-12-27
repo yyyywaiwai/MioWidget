@@ -78,7 +78,7 @@ final class AppViewModel {
         isMock = false
         usesWebBilling = false
         webBill = nil
-        usageAlertSettings.dailyHighSpeedLimitMB = nil
+        usageAlertSettings.isHighSpeedAutoOffEnabled = false
         payload = nil
         state = .ready
         service.clearSessionArtifacts()

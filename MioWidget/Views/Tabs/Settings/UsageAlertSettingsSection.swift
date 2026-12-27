@@ -9,13 +9,10 @@ struct UsageAlertSettingsSection: View {
     @State private var status: UNAuthorizationStatus?
     @State private var request = Request.idle
     @State private var showsHelp = false
-    @State private var showsLimitEditor = false
-    @State private var limitDraft = ""
+    @State private var dailyDraft: Int?
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     private enum Request { case idle, requesting, failed }
-
-    private var usesNotifications: Bool { settings.isEnabled || settings.dailyHighSpeedLimitMB != nil }
 
     var body: some View {
         Section {
@@ -24,10 +21,14 @@ struct UsageAlertSettingsSection: View {
             }
             if settings.isEnabled {
                 threshold(.monthly, value: $settings.monthlyThresholdMB)
-                threshold(.daily, value: $settings.dailyThresholdMB)
+                threshold(.daily, value: $dailyDraft)
+                Toggle(isOn: $settings.isHighSpeedAutoOffEnabled) {
+                    SettingsLabel(title: "高速通信の自動オフ", subtitle: "高速通信量に「日ごとの基準」を適用",
+                                  systemImage: "bolt.slash.fill", tint: .indigo)
+                }
+                .disabled((dailyDraft ?? 0) <= 0 && !settings.isHighSpeedAutoOffEnabled)
+                permissionRows
             }
-            highSpeedLimit
-            if usesNotifications { permissionRows }
         } header: {
             Button { showsHelp = true } label: {
                 HStack(spacing: AppSpacing.sm) {
@@ -42,55 +43,41 @@ struct UsageAlertSettingsSection: View {
             .alert("通知と高速通信", isPresented: $showsHelp) {
                 Button("閉じる", role: .cancel) {}
             } message: {
-                Text("使いすぎアラートでは、高速と低速の通信量の合計が基準を超えると、グラフと一覧で強調表示します。自動オフの対象は高速通信量だけです。通知を許可すると、アプリ・ウィジェット・ショートカットでの更新時に基準の超過や自動オフをお知らせします。データがない日は通知しません。")
+                Text("使いすぎアラートでは、高速と低速の通信量の合計が基準を超えると、グラフと一覧で強調表示します。自動オフは「日ごとの基準」を使い、高速通信量だけで判定します。通知を許可すると、アプリ・ウィジェット・ショートカットでの更新時に基準の超過や自動オフをお知らせします。データがない日は通知しません。")
             }
         } footer: {
-            if usesNotifications {
+            if settings.isEnabled {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    if settings.isEnabled {
-                        Text("基準を超えると、次の更新時に回線ごとに月1回・日1回まで通知します。")
-                    }
+                    Text("基準を超えると、次の更新時に回線ごとに月1回・日1回まで通知します。")
                     if settings.dailyHighSpeedLimitMB != nil {
-                        Text("1日の上限に達した回線は、データ更新時に高速通信をオフにします。自動でオフにした回線だけ、翌日（日本時間）以降の更新でオンに戻します。")
+                        Text("自動でオフにした回線だけ、翌日（日本時間）以降の更新でオンに戻します。自動オフを解除した場合は手動でオンにしてください。")
                     }
                     Text("自動更新の時刻は iOS が決めます。")
                 }
             }
         }
-        .onChange(of: settings.isEnabled) { _, enabled in if !enabled { focusedField = nil } }
-        .onChange(of: usesNotifications) { _, enabled in if enabled { requestPermission() } }
+        .onChange(of: settings.isEnabled) { _, enabled in
+            if enabled {
+                requestPermission()
+            } else {
+                focusedField = nil
+                settings.isHighSpeedAutoOffEnabled = false
+            }
+        }
+        .onChange(of: settings.dailyThresholdMB, initial: true) { _, value in dailyDraft = value }
+        .onChange(of: settings.isHighSpeedAutoOffEnabled) { _, _ in focusedField = nil }
+        .onChange(of: focusedField) { previous, _ in
+            if previous == .daily { commitDailyThreshold() }
+        }
+        .onDisappear { commitDailyThreshold() }
         .task(id: scenePhase) { if scenePhase == .active { await refreshStatus() } }
     }
 
-    private var highSpeedLimit: some View {
-        Button {
-            focusedField = nil
-            limitDraft = settings.dailyHighSpeedLimitMB.map(String.init) ?? ""
-            showsLimitEditor = true
-        } label: {
-            LabeledContent {
-                Text(settings.dailyHighSpeedLimitMB.map { "\($0.formatted()) MB" } ?? "未設定")
-                    .monospacedDigit().foregroundStyle(.tint)
-            } label: {
-                SettingsLabel(title: "高速通信の自動オフ", subtitle: "1日の上限（回線ごと）",
-                              systemImage: "bolt.slash.fill", tint: .indigo)
-            }
-        }
-        .alert("高速通信の自動オフ", isPresented: $showsLimitEditor) {
-            TextField("例：150", text: $limitDraft)
-                .keyboardType(.numberPad)
-                .accessibilityLabel("1日の上限（メガバイト）")
-            Button("設定") {
-                if let limit = Int(limitDraft), limit > 0 { settings.dailyHighSpeedLimitMB = limit }
-            }
-            .disabled((Int(limitDraft) ?? 0) <= 0)
-            if settings.dailyHighSpeedLimitMB != nil {
-                Button("設定を解除", role: .destructive) { settings.dailyHighSpeedLimitMB = nil }
-            }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("全回線に共通の上限をMB単位で入力してください。1日の高速通信量が上限に達した回線は更新時にオフになり、翌日（日本時間）以降の更新でオンに戻ります。設定を解除した場合は手動でオンにしてください。")
-        }
+    // 入力途中の「1」「15」などをウィジェットが上限として使わないようにする。
+    private func commitDailyThreshold() {
+        guard dailyDraft != settings.dailyThresholdMB else { return }
+        settings.dailyThresholdMB = dailyDraft
+        if (dailyDraft ?? 0) <= 0 { settings.isHighSpeedAutoOffEnabled = false }
     }
 
     private func threshold(_ period: Period, value: Binding<Int?>) -> some View {

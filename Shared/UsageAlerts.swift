@@ -4,12 +4,27 @@ import Foundation
 struct UsageAlertSettings: Codable, Equatable {
     var isEnabled = false
     var monthlyThresholdMB, dailyThresholdMB: Int?
-    var dailyHighSpeedLimitMB: Int?
+    var isHighSpeedAutoOffEnabled = false
 
     static let `default` = UsageAlertSettings()
+    var dailyHighSpeedLimitMB: Int? {
+        guard isEnabled, isHighSpeedAutoOffEnabled, let dailyThresholdMB, dailyThresholdMB > 0 else { return nil }
+        return dailyThresholdMB
+    }
+
     // /dataTraffic に当日の高速通信量が含まれない回線では /pastDataTraffic が必要。
     var needsFreshHistory: Bool {
-        (isEnabled && (monthlyThresholdMB ?? 0) > 0) || (dailyHighSpeedLimitMB ?? 0) > 0
+        (isEnabled && (monthlyThresholdMB ?? 0) > 0) || dailyHighSpeedLimitMB != nil
+    }
+}
+
+extension UsageAlertSettings {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try values.decode(Bool.self, forKey: .isEnabled)
+        monthlyThresholdMB = try values.decodeIfPresent(Int.self, forKey: .monthlyThresholdMB)
+        dailyThresholdMB = try values.decodeIfPresent(Int.self, forKey: .dailyThresholdMB)
+        isHighSpeedAutoOffEnabled = try values.decodeIfPresent(Bool.self, forKey: .isHighSpeedAutoOffEnabled) ?? false
     }
 }
 
@@ -17,10 +32,15 @@ struct UsageAlert: Equatable {
     let identifier, body: String
     let expiresAt: Date
     var title = "使いすぎアラート"
+    var replacesIdentifier: String?
 
     static func digest(_ components: [String]) -> String {
         let key = components.map { "\($0.utf8.count):\($0)" }.joined()
         return SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func identifier(accountID: String, lineID: String, period: String, label: String) -> String {
+        "usage-alert.\(digest([accountID, lineID, period, label]))"
     }
 
     static func candidates(payload: AggregatePayload, freshDailyUsage: [DailyUsageService],
@@ -46,8 +66,8 @@ struct UsageAlert: Equatable {
                 let totalMB = entry.total * unit
                 guard totalMB.isFinite, totalMB > Double(threshold),
                       (entry.highSpeed ?? 0) >= 0, (entry.lowSpeed ?? 0) >= 0 else { return }
-                let id = digest([accountID, line.id, period, label])
-                alerts.append(UsageAlert(identifier: "usage-alert.\(id)",
+                let id = identifier(accountID: accountID, lineID: line.id, period: period, label: label)
+                alerts.append(UsageAlert(identifier: id,
                     body: "\(name)の\(period)の使用量が\(threshold) MBを超えました。", expiresAt: until))
             }
 

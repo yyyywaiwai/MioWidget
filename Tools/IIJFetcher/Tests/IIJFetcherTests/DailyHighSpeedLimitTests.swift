@@ -19,18 +19,57 @@ final class DailyHighSpeedLimitTests: XCTestCase {
                              accountID: account, now: date ?? midnight.addingTimeInterval(-1))
     }
 
-    func testLimit_IndependentOfExistingUsageAlerts() throws {
-        let legacy: UsageAlertSettings = try decode(#"{"isEnabled":true,"dailyThresholdMB":100}"#)
-        XCTAssertEqual(legacy, UsageAlertSettings(isEnabled: true, dailyThresholdMB: 100))
-        let fresh = [service("line1", [day(today, 150)])]
-        for threshold in [legacy.dailyHighSpeedLimitMB, 0, -1] {
-            XCTAssertTrue(changes(fresh, threshold: threshold).isEmpty)
-        }
-        let settings = UsageAlertSettings(dailyHighSpeedLimitMB: 150)
-        XCTAssertFalse(settings.isEnabled)
+    func testLimit_FollowsDailyAlertThresholdOnlyAfterOptIn() throws {
+        var settings: UsageAlertSettings = try decode(#"{"isEnabled":true,"dailyThresholdMB":150}"#)
+        XCTAssertFalse(settings.isHighSpeedAutoOffEnabled)
+        XCTAssertNil(settings.dailyHighSpeedLimitMB)
+        XCTAssertFalse(settings.needsFreshHistory)
+
+        settings.isHighSpeedAutoOffEnabled = true
+        XCTAssertEqual(try JSONDecoder().decode(UsageAlertSettings.self, from: JSONEncoder().encode(settings)), settings)
         XCTAssertTrue(settings.needsFreshHistory)
-        XCTAssertFalse(legacy.needsFreshHistory)
+        let fresh = [service("line1", [day(today, 150)])]
         XCTAssertEqual(changes(fresh, threshold: settings.dailyHighSpeedLimitMB).first?.enabled, false)
+        settings.dailyThresholdMB = 200
+        XCTAssertEqual(settings.dailyHighSpeedLimitMB, 200)
+        XCTAssertTrue(changes(fresh, threshold: settings.dailyHighSpeedLimitMB).isEmpty)
+        settings.isEnabled = false
+        XCTAssertNil(settings.dailyHighSpeedLimitMB)
+        settings.isEnabled = true
+        settings.isHighSpeedAutoOffEnabled = false
+        XCTAssertNil(settings.dailyHighSpeedLimitMB)
+        settings.isHighSpeedAutoOffEnabled = true
+        settings.monthlyThresholdMB = 100
+        for threshold in [nil, 0, -1] {
+            settings.dailyThresholdMB = threshold
+            XCTAssertNil(settings.dailyHighSpeedLimitMB)
+        }
+    }
+
+    func testDelivery_AutoOffReplacesDailyAlertButNotTheOtherWayAround() async throws {
+        let now = midnight.addingTimeInterval(-60)
+        let settings = UsageAlertSettings(isEnabled: true, dailyThresholdMB: 150, isHighSpeedAutoOffEnabled: true)
+        let fresh = [service("line1", [day(today, 151, 10)])]
+        let payload = fixturePayload(at: now, top: traffic(["line1"]), daily: fresh)
+        let daily = try XCTUnwrap(UsageAlert.candidates(payload: payload, freshDailyUsage: fresh, settings: settings,
+                                                        accountID: "account", now: now).first)
+        let autoOff = try XCTUnwrap(changes(fresh, threshold: settings.dailyHighSpeedLimitMB, at: now).first?.alert)
+        XCTAssertEqual(autoOff.replacesIdentifier, daily.identifier)
+
+        for alreadyNotified in [false, true] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let delivery = UsageAlertDelivery(directory: directory)
+            var sent: [UsageAlert] = []
+            if alreadyNotified {
+                try await delivery.deliver([daily], now: now) { sent.append($0) }
+            }
+            try await delivery.deliver([autoOff, daily], now: now) { sent.append($0) }
+            XCTAssertEqual(sent, alreadyNotified ? [daily, autoOff] : [autoOff])
+            try await delivery.deliver([autoOff, daily], now: now.addingTimeInterval(30)) { _ in
+                XCTFail("The next refresh must not repeat either notification")
+            }
+        }
     }
 
     func testLimit_UsesOnlyFreshHighSpeedUsageForEachLine() {

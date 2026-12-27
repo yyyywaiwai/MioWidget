@@ -28,6 +28,7 @@ struct UsageAlertDelivery {
             try Task.checkCancellation()
             try await send(alert)
             delivered[alert.identifier] = alert.expiresAt
+            if let replaced = alert.replacesIdentifier { delivered[replaced] = alert.expiresAt }
             try JSONEncoder().encode(delivered).write(to: url, options: .atomic)
         }
     }

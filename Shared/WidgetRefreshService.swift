@@ -311,9 +311,10 @@ struct WidgetRefreshService {
         // 通知と自動切替にはキャッシュで補完する前の新しい値だけを渡す。
         var alerts = UsageAlert.candidates(payload: payload, freshDailyUsage: daily, settings: settings,
                                            accountID: accountID, now: Date())
-        if !skipSwitch, let limit = settings.dailyHighSpeedLimitMB, limit > 0 {
+        if !skipSwitch, let limit = settings.dailyHighSpeedLimitMB {
             let outcome = await applyDailyLimit(limit, payload: payload, daily: daily, accountID: accountID, update: update)
             result = outcome.payload
+            // 同じ回線の日別通知より自動オフの通知を優先する。
             alerts.insert(contentsOf: outcome.alerts, at: 0)
         }
         if source != .mock {
