@@ -120,7 +120,12 @@ final class MyIIJmioAPIClient {
 
     func fetchTop(credentials: Credentials?, forceUpdate: Bool = false) async throws
         -> (top: TrafficSummary, dailyUsage: [DailyUsageService]) {
-        let (_, traffic) = try await fetchTraffic(session(for: credentials), forceUpdate: forceUpdate)
+        try await fetchTop(session: session(for: credentials), forceUpdate: forceUpdate)
+    }
+
+    func fetchTop(session: MyIIJmioSession, forceUpdate: Bool) async throws
+        -> (top: TrafficSummary, dailyUsage: [DailyUsageService]) {
+        let (_, traffic) = try await fetchTraffic(session, forceUpdate: forceUpdate)
         let recent = MyIIJmioPayloadMapper.mergeRecentUsage([], dataTraffic: traffic)
         return (MyIIJmioPayloadMapper.top(dataTraffic: traffic), recent)
     }

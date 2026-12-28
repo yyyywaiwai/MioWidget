@@ -95,10 +95,11 @@ enum MyIIJmioPayloadMapper {
         return dataTraffic.dataTraffic.resolvedLines.map { line in
             let response = past[line.id]
             let currentMonth = monthLabel(response?.thisMonthInfo?.month)
-            var entries = (response?.thisMonthDailyInfo ?? []).map {
-                DailyUsageEntry(dateLabel: currentMonth + String(format: "%02d日", Int($0.date ?? "") ?? 1),
-                                highSpeedMB: megabytes($0.dataTraffic, $0.dataTrafficUnit), lowSpeedMB: nil,
-                                note: $0.dayOfWeek, hasData: $0.dataTraffic != nil)
+            var entries = (response?.thisMonthDailyInfo ?? []).compactMap { day -> DailyUsageEntry? in
+                guard let date = Int(day.date ?? ""), (1...31).contains(date) else { return nil }
+                return DailyUsageEntry(dateLabel: currentMonth + String(format: "%02d日", date),
+                                       highSpeedMB: megabytes(day.dataTraffic, day.dataTrafficUnit), lowSpeedMB: nil,
+                                       note: day.dayOfWeek, hasData: day.dataTraffic != nil)
             }
             let recent = line.line.lastSevenDaysDataList
             for day in recent?.dailyDataList ?? [] where day.high != nil || day.low != nil {

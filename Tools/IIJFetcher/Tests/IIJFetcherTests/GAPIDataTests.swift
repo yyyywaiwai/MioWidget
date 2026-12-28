@@ -117,6 +117,16 @@ final class GAPIDataTests: XCTestCase {
         }
     }
 
+    func testRecentUsage_DoesNotAttributeUndatedTrafficToFirstDay() throws {
+        let traffic = try JSONDecoder().decode(GAPIDataTrafficResponse.self, from: gapiFixture("dataTraffic"))
+        let line = try XCTUnwrap(traffic.dataTraffic.resolvedLines.last)
+        let past: GAPIPastDataTrafficResponse = try decode("""
+        {"thisMonthDailyInfo":[{"dataTraffic":"150"},{"date":"?","dataTraffic":"151"},{"date":"2","dataTraffic":"3"}]}
+        """)
+        let usage = MyIIJmioPayloadMapper.mergeRecentUsage([.init(line: line, response: past)], dataTraffic: traffic)
+        XCTAssertEqual(usage.last?.entries.map(\.highSpeedMB), [3])
+    }
+
     func testRecentUsage_RollsDecemberIntoPreviousYear() throws {
         let nextYear = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)))
         let recentDecember: GAPIDataTrafficResponse = try decode("""

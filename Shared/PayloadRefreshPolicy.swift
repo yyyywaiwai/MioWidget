@@ -1,9 +1,9 @@
 import Foundation
 
 enum PayloadRefreshPolicy {
-    static func canReuseHistory(cached: AggregatePayload?, forceUpdate: Bool, needsFreshMonthlyUsage: Bool,
+    static func canReuseHistory(cached: AggregatePayload?, forceUpdate: Bool, needsFreshHistory: Bool,
                                 now: Date = Date(), calendar: Calendar = UsageDateLabel.calendar) -> Bool {
-        guard let cached, !forceUpdate, !needsFreshMonthlyUsage else { return false }
+        guard let cached, !forceUpdate, !needsFreshHistory else { return false }
         return calendar.isDate(cached.historyFetchedAt, inSameDayAs: now)
     }
 

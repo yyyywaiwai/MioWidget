@@ -9,7 +9,7 @@ struct RefreshWidgetIntent: AppIntent {
         guard let update = WidgetUpdate() else { return .result(dialog: "更新中です") }
         defer { update.finish() }
         do {
-            try await WidgetRefreshService().refreshAndLog(.widgetManual)
+            try await WidgetRefreshService().refreshAndLog(.widgetManual, update: update)
             return .result(dialog: "最新の情報を取得しました")
         } catch {
             await WidgetRefreshCoordinator.shared.postponeAutomaticRetry()

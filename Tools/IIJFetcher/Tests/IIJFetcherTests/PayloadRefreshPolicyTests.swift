@@ -14,7 +14,7 @@ final class PayloadRefreshPolicyTests: XCTestCase {
         let cached = fixturePayload(at: before)
         func canReuse(_ payload: AggregatePayload?, force: Bool = false, monthly: Bool = false, at date: Date) -> Bool {
             PayloadRefreshPolicy.canReuseHistory(cached: payload, forceUpdate: force,
-                                                 needsFreshMonthlyUsage: monthly, now: date)
+                                                 needsFreshHistory: monthly, now: date)
         }
         XCTAssertTrue(canReuse(cached, at: before))
         XCTAssertFalse(canReuse(cached, at: midnight))

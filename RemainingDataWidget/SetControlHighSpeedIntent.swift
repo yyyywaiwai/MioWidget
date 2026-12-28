@@ -28,7 +28,7 @@ struct SetControlHighSpeedIntent: SetValueIntent {
             guard let update = WidgetUpdate() else { return .result() }
             defer { update.finish() }
             do {
-                try await WidgetRefreshService().refreshAndLog(.widgetManual)
+                try await WidgetRefreshService().refreshAndLog(.widgetManual, update: update)
             } catch {
                 await WidgetRefreshCoordinator.shared.postponeAutomaticRetry()
             }

@@ -33,7 +33,11 @@ final class AppViewModel {
         }
     }
     var usageAlertSettings = AppGroup.usageAlerts.load() ?? .default {
-        didSet { if usageAlertSettings != oldValue { AppGroup.usageAlerts.save(usageAlertSettings) } }
+        didSet {
+            guard usageAlertSettings != oldValue else { return }
+            AppGroup.usageAlerts.save(usageAlertSettings)
+            if usageAlertSettings.dailyHighSpeedLimitMB == nil { DailyHighSpeedLimit.store.clear() }
+        }
     }
     /// nil のときは内蔵の既定値を使う。
     private(set) var gapiAppVersionOverride = GAPIAppVersion.savedOverride
@@ -74,6 +78,7 @@ final class AppViewModel {
         isMock = false
         usesWebBilling = false
         webBill = nil
+        usageAlertSettings.isHighSpeedAutoOffEnabled = false
         payload = nil
         state = .ready
         service.clearSessionArtifacts()
